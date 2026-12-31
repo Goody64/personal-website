@@ -1,0 +1,16 @@
+dist/
+dist-db/
+node_modules/
+test-results/
+test-results-db/
+playwright-report/
+package-lock.json
+supabase/
+# The original app files keep their formatting until each one is rewritten.
+apps/**
+!apps/
+!apps/life/
+!apps/life/js/
+!apps/life/js/html.js
+*.md
+*.html

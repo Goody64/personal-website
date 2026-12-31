@@ -11,9 +11,19 @@
     "test": "node scripts/build.mjs --offline && playwright test",
     "db": "supabase start -x studio,imgproxy,logflare,vector,realtime,edge-runtime,mailpit,postgres-meta,supavisor",
     "db:stop": "supabase stop",
-    "test:db": "playwright test -c playwright.db.config.js"
+    "test:db": "playwright test -c playwright.db.config.js",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "typecheck": "tsc",
+    "check": "eslint . && prettier --check . && tsc"
   },
   "devDependencies": {
-    "@playwright/test": "^1.66.1"
+    "@eslint/js": "^10.0.1",
+    "@playwright/test": "^1.66.1",
+    "@types/node": "^26.6.12",
+    "eslint": "^10.17.0",
+    "globals": "^17.15.1",
+    "prettier": "^3.10.3",
+    "typescript": "~6.0"
   }
 }

@@ -30,6 +30,7 @@ Local runs never use the hosted database. The test sign-in is in
 ```bash
 npm test          # pages, links and saving, together and per app
 npm run test:db   # sign-in and sync, needs npm run db
+npm run check     # lint, formatting and types
 ```
 
 ## Deploy

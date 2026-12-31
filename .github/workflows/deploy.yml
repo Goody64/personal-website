@@ -11,7 +11,7 @@ permissions:
 
 # Only the latest push deploys; older runs are cancelled so you're not stuck behind a queue
 concurrency:
-  group: "pages"
+  group: 'pages'
   cancel-in-progress: true
 
 jobs:
