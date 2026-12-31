@@ -12,6 +12,9 @@ Where the rebuild stands, so a new session can pick it up.
 - Life log data moves from one JSON value per section to real tables: fixed
   columns for what every entry has, plus a flexible field for details that
   differ by activity. Copy into new tables; never overwrite the old rows.
+- Travel stays off the live site until it is redesigned (`"published": false` in
+  `apps.json`). It still runs locally.
+- Sign-in is redesigned with the life log rebuild, not before.
 - The money app is designed fresh. The old finance code is optional reference.
 - Local runs and tests never use the hosted database.
 
@@ -26,12 +29,23 @@ Where the rebuild stands, so a new session can pick it up.
 - [x] Saved and imported text is always escaped in the life log
 - [x] Lint, formatting, type checks and tests on every branch, plus `CLAUDE.md`
 
-## Next
+- [x] Sign-in tested, including staying signed in across this update
+- [x] Publishing waits for the checks to pass
 
-- [ ] Choose the host, test it, then move the domain
-- [ ] Clean up the old code: TypeScript, smaller files
-- [ ] Life log tables and rebuilt app
-- [ ] Redesign, then the money app
+## Next, in order
+
+1. Rebuild the life log around the calendar and library: real tables, a new
+   sign-in, TypeScript and smaller files. Use a pull request per change from here.
+2. Choose the host, test it, move the domain, make the repo private, and give
+   each app its own address.
+3. Redesign the portfolio and travel.
+4. Design the money app.
+
+## Ideas, not decided
+
+- Travel could be its own site, a personal travel journal, linked with a travel
+  Instagram account, or a mix. Decide what it is for before the redesign, and
+  whether posts start on the site or on Instagram.
 
 ## Watch out for
 
