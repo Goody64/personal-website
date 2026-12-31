@@ -196,10 +196,6 @@ const saveToStorage = (key, data) => {
   catch { return false; }
 };
 // Data service: uses Supabase when signed in, localStorage otherwise
-const loadData = async (domain) => {
-  if (window.dataService?.get) return await window.dataService.get(domain);
-  return getFromStorage(STORAGE_KEYS[domain] || 'lifeErp_' + domain);
-};
 const saveData = async (domain, data) => {
   if (window.dataService?.save) await window.dataService.save(domain, data);
   else saveToStorage(STORAGE_KEYS[domain] || 'lifeErp_' + domain, data);
@@ -428,7 +424,7 @@ if (document.getElementById('mainContent')) {
   let lifeLog = data ? (data.lifeLog ?? []) : (getFromStorage(STORAGE_KEYS.lifeLog) || []);
   
   // State
-  let currentDate = new Date();
+  const currentDate = new Date();
   let selectedDate = getLocalDateString();
   let currentLibraryType = 'tv';
   
@@ -469,7 +465,6 @@ if (document.getElementById('mainContent')) {
   };
   const showToast = (title, message, type = 'info', ms = 6000) => {
     const host = document.getElementById('lifeerpToastHost');
-    const esc = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     if (!host) {
       alert(`${title}\n\n${message}`);
       return;
@@ -486,6 +481,20 @@ if (document.getElementById('mainContent')) {
   };
   window.showToast = showToast;
 
+  const SYNC_MESSAGES = {
+    'load-failed': ['Could not load from the cloud', 'You may be seeing an older copy. New entries will be combined with the cloud copy, not replace it.', 'warning'],
+    'save-failed': ['Not saved to the cloud', 'Your change is saved on this device only. Check your connection, then refresh.', 'error'],
+    'changed-elsewhere': ['Updated on another device', 'Both sets of changes were kept. Refresh to see everything.', 'info']
+  };
+  const lastSyncToast = {};
+  const showSyncStatus = (status) => {
+    if (!SYNC_MESSAGES[status] || Date.now() - (lastSyncToast[status] || 0) < 10000) return;
+    lastSyncToast[status] = Date.now();
+    showToast(...SYNC_MESSAGES[status]);
+  };
+  window.addEventListener('lifeerp:sync', (e) => showSyncStatus(e.detail.status));
+  if (window.dataService?._mergeBeforeSave.size) showSyncStatus('load-failed'); // loading ran before this
+
   const addNotification = (title, message, type = 'info') => {
     const list = getNotifications();
     list.unshift({ id: generateId(), title, message, type, read: false, createdAt: Date.now() });
@@ -501,7 +510,7 @@ if (document.getElementById('mainContent')) {
   // Generate reminder notifications (deduped per day via reminderKey)
   const generateReminders = () => {
     const today = getLocalDateString();
-    let list = getNotifications();
+    const list = getNotifications();
     const existingKeys = new Set(list.map(n => n.reminderKey).filter(Boolean));
     let added = false;
     const push = (key, title, message, type) => {
@@ -528,8 +537,8 @@ if (document.getElementById('mainContent')) {
     if (listEl && emptyEl) {
       const items = list.filter(n => n).map(n => `
         <div class="p-3 rounded-xl ${n.read ? 'bg-transparent' : 'bg-blue-50 dark:bg-blue-900/20'} border border-slate-200 dark:border-slate-700 mb-2">
-          <p class="font-medium text-slate-900 dark:text-white text-sm">${(n.title || '').replace(/</g, '&lt;')}</p>
-          <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">${(n.message || '').replace(/</g, '&lt;')}</p>
+          <p class="font-medium text-slate-900 dark:text-white text-sm">${esc(n.title)}</p>
+          <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">${esc(n.message)}</p>
           <p class="text-xs text-slate-400 mt-1">${formatDate(new Date(n.createdAt).toISOString().slice(0, 10))}</p>
         </div>
       `).join('');
@@ -716,7 +725,7 @@ if (document.getElementById('mainContent')) {
       const [show, season] = key.split('|');
       eps.sort((a, b) => (a.data.episode || 0) - (b.data.episode || 0));
       
-      let ranges = [];
+      const ranges = [];
       let start = eps[0];
       let end = eps[0];
       
@@ -758,27 +767,6 @@ if (document.getElementById('mainContent')) {
   };
   
   // Group other entry types for display
-  const groupEntriesByType = (entries, type) => {
-    const typeEntries = entries.filter(e => e.type === type);
-    if (type === 'tv') return groupTVEpisodes(entries);
-    
-    // For games, group by game name
-    if (type === 'game') {
-      const groups = {};
-      typeEntries.forEach(e => {
-        const key = e.data.game;
-        if (!groups[key]) groups[key] = { entries: [], totalDuration: 0 };
-        groups[key].entries.push(e);
-        groups[key].totalDuration += e.data.duration || 0;
-      });
-      return Object.entries(groups).map(([game, data]) => ({
-        type: 'game', game, count: data.entries.length, duration: data.totalDuration, entries: data.entries
-      }));
-    }
-    
-    // Default: return as-is
-    return typeEntries.map(e => ({ type, entry: e, entries: [e] }));
-  };
   
   // ========================================
   // Calendar Rendering
@@ -808,7 +796,6 @@ if (document.getElementById('mainContent')) {
       const isToday = dateStr === today;
       const isSelected = dateStr === selectedDate;
       const hasEntries = Object.keys(counts).length > 0;
-      const totalEntries = Object.values(counts).reduce((a, b) => a + b, 0);
       
       // Build summary badges
       let badges = '';
@@ -898,15 +885,14 @@ if (document.getElementById('mainContent')) {
         // Smart grouping for TV
         const grouped = groupTVEpisodes(entries);
         grouped.forEach(g => {
-          const showEsc = (g.show || '').replace(/'/g, "\\'");
           html += `
-            <div onclick="showEntriesDetail('${type}', '${showEsc}', '${selectedDate}')" class="bg-slate-50 dark:bg-slate-700/50 rounded-xl p-3 cursor-pointer hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors group">
+            <div onclick="showEntriesDetail('${type}', ${jsArg(g.show)}, '${selectedDate}')" class="bg-slate-50 dark:bg-slate-700/50 rounded-xl p-3 cursor-pointer hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors group">
               <div class="flex items-center gap-3">
                 <div class="w-10 h-10 rounded-lg flex items-center justify-center flex-shrink-0" style="background: ${t.color}20">
                   <i class="fas ${t.icon}" style="color: ${t.color}"></i>
                 </div>
                 <div class="flex-1 min-w-0">
-                  <p class="font-medium text-slate-900 dark:text-white">${g.show}</p>
+                  <p class="font-medium text-slate-900 dark:text-white">${esc(g.show)}</p>
                   <p class="text-sm text-slate-500 dark:text-slate-400">${g.season} ${g.episodeRange} · ${g.count} episode${g.count > 1 ? 's' : ''}${g.rewatchCount ? ` · <span class="text-amber-600 dark:text-amber-400">${g.rewatchCount} rewatch${g.rewatchCount !== 1 ? 'es' : ''}</span>` : ''}${g.hasNotes ? ' · <i class="fas fa-sticky-note text-xs"></i>' : ''}</p>
                 </div>
                 <i class="fas fa-chevron-right text-slate-400 text-sm flex-shrink-0"></i>
@@ -924,15 +910,14 @@ if (document.getElementById('mainContent')) {
         });
         
         Object.entries(gameGroups).forEach(([game, data]) => {
-          const gameEsc = (game || '').replace(/'/g, "\\'");
           html += `
-            <div onclick="showEntriesDetail('${type}', '${gameEsc}', '${selectedDate}')" class="bg-slate-50 dark:bg-slate-700/50 rounded-xl p-3 cursor-pointer hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors group">
+            <div onclick="showEntriesDetail('${type}', ${jsArg(game)}, '${selectedDate}')" class="bg-slate-50 dark:bg-slate-700/50 rounded-xl p-3 cursor-pointer hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors group">
               <div class="flex items-center gap-3">
                 <div class="w-10 h-10 rounded-lg flex items-center justify-center flex-shrink-0" style="background: ${t.color}20">
                   <i class="fas ${t.icon}" style="color: ${t.color}"></i>
                 </div>
                 <div class="flex-1 min-w-0">
-                  <p class="font-medium text-slate-900 dark:text-white">${game}</p>
+                  <p class="font-medium text-slate-900 dark:text-white">${esc(game)}</p>
                   <p class="text-sm text-slate-500 dark:text-slate-400">${data.entries.length} session${data.entries.length > 1 ? 's' : ''}${data.duration ? ` · ${Math.round(data.duration / 60 * 10) / 10}h` : ''}</p>
                 </div>
                 <i class="fas fa-chevron-right text-slate-400 text-sm flex-shrink-0"></i>
@@ -945,11 +930,11 @@ if (document.getElementById('mainContent')) {
         typeEntries.forEach(e => {
           let mainValue, secondaryInfo;
           if (type === 'work') {
-            mainValue = (e.data.title || e.data.project || 'Work session').toString().replace(/</g, '&lt;').replace(/>/g, '&gt;');
+            mainValue = esc(e.data.title || e.data.project || 'Work session');
             secondaryInfo = [e.data.category, e.data.subtype, e.data.project].filter(Boolean).join(' · ');
           } else {
             const mainField = t.fields[0]?.key;
-            mainValue = (e.data[mainField] || 'Entry').toString().replace(/</g, '&lt;').replace(/>/g, '&gt;');
+            mainValue = esc(e.data[mainField] || 'Entry');
             secondaryInfo = t.fields.slice(1, 3).map(f => e.data[f.key]).filter(Boolean).join(' · ');
           }
           const hasNotes = e.data.notes || (t.fields.some(f => f.key === 'content') && e.data.content);
@@ -962,7 +947,7 @@ if (document.getElementById('mainContent')) {
                 </div>
                 <div class="flex-1 min-w-0">
                   <p class="font-medium text-slate-900 dark:text-white">${mainValue}</p>
-                  ${secondaryInfo ? `<p class="text-sm text-slate-500 dark:text-slate-400">${secondaryInfo}</p>` : ''}
+                  ${secondaryInfo ? `<p class="text-sm text-slate-500 dark:text-slate-400">${esc(secondaryInfo)}</p>` : ''}
                 </div>
                 <div class="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity" onclick="event.stopPropagation()">
                   <button onclick="openEditModal('${e.id}')" class="p-2 text-blue-400 hover:text-blue-600 rounded-lg" title="Edit"><i class="fas fa-pen text-xs"></i></button>
@@ -991,7 +976,7 @@ if (document.getElementById('mainContent')) {
     let html = `<div class="space-y-3 max-h-[60vh] overflow-y-auto pr-2">`;
     const repeatLabel = { tv: 'rewatch', game: 'replay', movie: 'rewatch', book: 're-read' }[type];
     entries.forEach(e => {
-      let detail = '';
+      let detail;
       if (type === 'tv') detail = `S${e.data.season || 1} E${e.data.episode || 1}`;
       else detail = t.fields.slice(1).filter(f => f.key !== 'repeat').map(f => e.data[f.key]).filter(Boolean).join(' · ');
       const rc = getRepeatCount(e);
@@ -1000,8 +985,8 @@ if (document.getElementById('mainContent')) {
       html += `
         <div class="flex items-start justify-between gap-3 p-3 bg-slate-50 dark:bg-slate-700/50 rounded-lg group">
           <div class="flex-1 min-w-0 cursor-pointer" onclick="openEditModal('${e.id}')">
-            <p class="font-medium text-slate-900 dark:text-white">${detail}${repeatBadge}</p>
-            ${e.data.notes ? `<p class="text-sm text-slate-500 dark:text-slate-400 mt-1 whitespace-pre-wrap">${String(e.data.notes).replace(/</g, '&lt;').replace(/>/g, '&gt;')}</p>` : ''}
+            <p class="font-medium text-slate-900 dark:text-white">${esc(detail)}${repeatBadge}</p>
+            ${e.data.notes ? `<p class="text-sm text-slate-500 dark:text-slate-400 mt-1 whitespace-pre-wrap">${esc(e.data.notes)}</p>` : ''}
           </div>
           <div class="flex items-center gap-1 flex-shrink-0">
             <button onclick="openEditModal('${e.id}')" class="p-2 text-blue-400 hover:text-blue-600 hover:bg-blue-100 dark:hover:bg-blue-900/30 rounded-lg" title="Edit"><i class="fas fa-pen text-xs"></i></button>
@@ -1022,20 +1007,19 @@ if (document.getElementById('mainContent')) {
     const mainField = t?.fields[0]?.key;
     const mainValue = e.data[mainField] || 'Entry';
     const details = t?.fields.slice(1).filter(f => !['repeat', 'notes', 'content'].includes(f.key)).map(f => ({ label: f.label, value: e.data[f.key] })).filter(d => d.value !== undefined && d.value !== '' && d.value !== false) || [];
-    const repeatLabel = { tv: 'Rewatch', game: 'Replay', movie: 'Rewatch', book: 'Re-read' }[e.type];
     
-    let html = `
+    const html = `
       <div class="space-y-4">
         <div class="p-4 bg-slate-50 dark:bg-slate-700/50 rounded-xl">
-          <p class="font-semibold text-slate-900 dark:text-white text-lg">${String(mainValue).replace(/</g, '&lt;').replace(/>/g, '&gt;')}</p>
+          <p class="font-semibold text-slate-900 dark:text-white text-lg">${esc(mainValue)}</p>
           <p class="text-sm text-slate-500 dark:text-slate-400 mt-1">${t?.name || e.type} · ${formatDateShort(e.date)}</p>
         </div>
         ${details.length ? `<div class="space-y-2">${details.map(d => `
-          <div><span class="text-xs text-slate-500 dark:text-slate-400">${d.label}</span><p class="text-sm text-slate-900 dark:text-white">${String(d.value).replace(/</g, '&lt;').replace(/>/g, '&gt;')}</p></div>
+          <div><span class="text-xs text-slate-500 dark:text-slate-400">${d.label}</span><p class="text-sm text-slate-900 dark:text-white">${esc(d.value)}</p></div>
         `).join('')}</div>` : ''}
         ${getRepeatCount(e) > 0 ? `<div><span class="inline-flex items-center gap-1 px-2 py-1 bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300 text-sm rounded-lg"><i class="fas fa-redo text-xs"></i>${getRepeatLabel(getRepeatCount(e), e.type)}</span></div>` : ''}
-        ${e.data.notes ? `<div><span class="text-xs text-slate-500 dark:text-slate-400">Notes</span><p class="text-sm text-slate-700 dark:text-slate-300 mt-1 whitespace-pre-wrap">${String(e.data.notes).replace(/</g, '&lt;').replace(/>/g, '&gt;')}</p></div>` : ''}
-        ${e.data.content ? `<div><span class="text-xs text-slate-500 dark:text-slate-400">Content</span><p class="text-sm text-slate-700 dark:text-slate-300 mt-1 whitespace-pre-wrap">${String(e.data.content).replace(/</g, '&lt;').replace(/>/g, '&gt;')}</p></div>` : ''}
+        ${e.data.notes ? `<div><span class="text-xs text-slate-500 dark:text-slate-400">Notes</span><p class="text-sm text-slate-700 dark:text-slate-300 mt-1 whitespace-pre-wrap">${esc(e.data.notes)}</p></div>` : ''}
+        ${e.data.content ? `<div><span class="text-xs text-slate-500 dark:text-slate-400">Content</span><p class="text-sm text-slate-700 dark:text-slate-300 mt-1 whitespace-pre-wrap">${esc(e.data.content)}</p></div>` : ''}
         <div class="flex gap-2 pt-2">
           <button onclick="openEditModal('${e.id}')" class="px-4 py-2 bg-blue-600 text-white text-sm rounded-lg hover:bg-blue-700"><i class="fas fa-pen mr-2"></i>Edit</button>
           <button onclick="deleteEntry('${e.id}'); closeModal();" class="px-4 py-2 bg-red-100 dark:bg-red-900/30 text-red-600 dark:text-red-400 text-sm rounded-lg hover:bg-red-200 dark:hover:bg-red-900/50"><i class="fas fa-trash mr-2"></i>Delete</button>
@@ -1100,7 +1084,7 @@ if (document.getElementById('mainContent')) {
           }
           return `<div><label class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">${f.label}</label>
             <select id="field_${f.key}" ${f.required ? 'required' : ''} class="w-full px-3 py-2 bg-slate-50 dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-lg text-slate-900 dark:text-white text-sm">
-              ${opts.map(o => `<option value="${o}">${o}</option>`).join('')}
+              ${opts.map(o => `<option value="${esc(o)}">${esc(o)}</option>`).join('')}
             </select>
             ${type === 'health' && f.key === 'metric' ? '<input type="text" id="customMetricInput" placeholder="Enter custom metric name..." class="hidden mt-2 w-full px-3 py-2 bg-slate-50 dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-lg text-slate-900 dark:text-white text-sm">' : ''}
             </div>`;
@@ -1132,7 +1116,7 @@ if (document.getElementById('mainContent')) {
         const sub = document.getElementById('field_subtype');
         if (sub) {
           const opts = WORK_SUBTYPES[cat] || WORK_SUBTYPES.Job;
-          sub.innerHTML = opts.map(o => `<option value="${o}">${o}</option>`).join('');
+          sub.innerHTML = opts.map(o => `<option value="${esc(o)}">${esc(o)}</option>`).join('');
         }
       }
       // Handle custom health metric
@@ -1188,7 +1172,7 @@ if (document.getElementById('mainContent')) {
       if (addToFinance && (type === 'meal' || type === 'purchase')) {
         const amount = type === 'meal' ? (data.amount || 0) : (data.amount || 0);
         if (amount > 0) {
-          let desc = '';
+          let desc;
           if (type === 'meal') {
             const parts = [data.meal];
             if (data.restaurant) parts.push(`at ${data.restaurant}`);
@@ -1229,7 +1213,6 @@ if (document.getElementById('mainContent')) {
     const entry = lifeLog.find(e => e.id === id);
     if (!entry) return;
     
-    const t = ACTIVITY_TYPES[entry.type];
     const typeOptions = Object.entries(ACTIVITY_TYPES).map(([tid, type]) => 
       `<option value="${tid}" ${entry.type === tid ? 'selected' : ''}>${type.name}</option>`
     ).join('');
@@ -1266,11 +1249,11 @@ if (document.getElementById('mainContent')) {
           if (type === 'work' && f.key === 'subtype') opts = WORK_SUBTYPES[data.category] || WORK_SUBTYPES.Job;
           return `<div><label class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">${f.label}</label>
             <select id="edit_field_${f.key}" ${f.required ? 'required' : ''} class="w-full px-3 py-2 bg-slate-50 dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-lg text-slate-900 dark:text-white text-sm">
-              ${opts.map(o => `<option value="${o}" ${valStr === o ? 'selected' : ''}>${o}</option>`).join('')}
+              ${opts.map(o => `<option value="${esc(o)}" ${valStr === o ? 'selected' : ''}>${esc(o)}</option>`).join('')}
             </select></div>`;
         } else if (f.type === 'textarea') {
           return `<div><label class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">${f.label}</label>
-            <textarea id="edit_field_${f.key}" rows="2" class="w-full px-3 py-2 bg-slate-50 dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-lg text-slate-900 dark:text-white text-sm">${valStr.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</textarea></div>`;
+            <textarea id="edit_field_${f.key}" rows="2" class="w-full px-3 py-2 bg-slate-50 dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-lg text-slate-900 dark:text-white text-sm">${esc(valStr)}</textarea></div>`;
         } else if (f.type === 'checkbox') {
           return `<div class="flex items-center gap-2"><input type="checkbox" id="edit_field_${f.key}" ${val ? 'checked' : ''} class="w-4 h-4 rounded">
             <label class="text-sm font-medium text-slate-700 dark:text-slate-300">${f.label}</label></div>`;
@@ -1281,7 +1264,7 @@ if (document.getElementById('mainContent')) {
           else if (f.key === 'duration' || f.key === 'pages') stepMin = ' min="0" step="1"';
           else if (f.key === 'value' && type === 'health') stepMin = ' step="0.1"';
           return `<div><label class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">${f.label}</label>
-            <input type="${f.type}" id="edit_field_${f.key}" ${f.required ? 'required' : ''}${stepMin} value="${valStr.replace(/"/g, '&quot;')}" class="w-full px-3 py-2 bg-slate-50 dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-lg text-slate-900 dark:text-white text-sm"></div>`;
+            <input type="${f.type}" id="edit_field_${f.key}" ${f.required ? 'required' : ''}${stepMin} value="${esc(valStr)}" class="w-full px-3 py-2 bg-slate-50 dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-lg text-slate-900 dark:text-white text-sm"></div>`;
         }
       }).join('');
     };
@@ -1296,7 +1279,7 @@ if (document.getElementById('mainContent')) {
           if (sub) {
             const opts = WORK_SUBTYPES[cat] || WORK_SUBTYPES.Job;
             const cur = sub.value;
-            sub.innerHTML = opts.map(o => `<option value="${o}" ${cur === o ? 'selected' : ''}>${o}</option>`).join('');
+            sub.innerHTML = opts.map(o => `<option value="${esc(o)}" ${cur === o ? 'selected' : ''}>${esc(o)}</option>`).join('');
           }
         }
       });
@@ -1332,7 +1315,7 @@ if (document.getElementById('mainContent')) {
         const amount = type === 'meal' ? (data.amount || 0) : (data.amount || 0);
         
         if (addToFinance && amount > 0) {
-          let desc = '';
+          let desc;
           if (type === 'meal') {
             const parts = [data.meal];
             if (data.restaurant) parts.push(`at ${data.restaurant}`);
@@ -1391,7 +1374,7 @@ if (document.getElementById('mainContent')) {
   // ========================================
   window.showLibraryDetail = (type, groupKey, label) => {
     const t = ACTIVITY_TYPES[type];
-    let filtered = [];
+    let filtered;
     if (type === 'work') {
       if (groupKey.includes('|')) {
         const idx = groupKey.indexOf('|');
@@ -1426,16 +1409,15 @@ if (document.getElementById('mainContent')) {
     const thisYear = new Date().getFullYear();
     const thisYearCount = filtered.filter(e => e.date.startsWith(String(thisYear))).length;
     const repeatCount = filtered.filter(e => getRepeatCount(e) > 0).length;
-    const repeatLabelSingular = { tv: 'rewatch', game: 'replay', movie: 'rewatch', book: 're-read' };
     const repeatLabelPlural = { tv: 'rewatches', game: 'replays', movie: 'rewatches', book: 're-reads' };
     const entriesHtml = filtered.map(e => {
       let mainValue, details;
       if (type === 'work') {
-        mainValue = (e.data.title || e.data.project || 'Work session').toString().replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        mainValue = esc(e.data.title || e.data.project || 'Work session');
         details = [e.data.subtype, e.data.duration ? `${e.data.duration} min` : ''].filter(Boolean).join(' · ');
       } else {
         const mainField = t?.fields[0]?.key;
-        mainValue = (e.data[mainField] || 'Entry').toString().replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        mainValue = esc(e.data[mainField] || 'Entry');
         details = t?.fields.slice(1, 5).filter(f => f.key !== 'repeat').map(f => e.data[f.key]).filter(Boolean).join(' · ');
       }
       const rc = getRepeatCount(e);
@@ -1443,7 +1425,7 @@ if (document.getElementById('mainContent')) {
       return `<div onclick="showEntryDetail('${e.id}')" class="flex items-center justify-between p-3 bg-slate-50 dark:bg-slate-700/50 rounded-lg cursor-pointer hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors group">
         <div class="flex-1 min-w-0">
           <p class="font-medium text-slate-900 dark:text-white">${mainValue}${repeatBadge}</p>
-          <p class="text-sm text-slate-500 dark:text-slate-400">${details ? details + ' · ' : ''}${formatDateShort(e.date)}</p>
+          <p class="text-sm text-slate-500 dark:text-slate-400">${details ? esc(details) + ' · ' : ''}${formatDateShort(e.date)}</p>
         </div>
         <div class="flex items-center gap-2 opacity-0 group-hover:opacity-100 transition-opacity" onclick="event.stopPropagation()">
           <button onclick="openEditModal('${e.id}')" class="p-2 text-blue-400 hover:bg-blue-100 dark:hover:bg-blue-900/30 rounded-lg" title="Edit"><i class="fas fa-pen text-xs"></i></button>
@@ -1453,7 +1435,7 @@ if (document.getElementById('mainContent')) {
       </div>`;
     }).join('');
     
-    let statsParts = [filtered.length + ' total'];
+    const statsParts = [filtered.length + ' total'];
     if (thisYearCount > 0 && thisYearCount !== filtered.length) statsParts.push(thisYearCount + ' this year');
     if (repeatCount > 0 && repeatLabelPlural[type]) statsParts.push(repeatCount + ' ' + repeatLabelPlural[type]);
     const statsHtml = `<p class="text-sm text-slate-500 dark:text-slate-400 mb-4">${statsParts.join(' · ')}</p>`;
@@ -1475,7 +1457,6 @@ if (document.getElementById('mainContent')) {
   // ========================================
   const renderLibrary = () => {
     const container = document.getElementById('libraryContent');
-    const typeSelect = document.getElementById('libraryType');
     if (!container) return;
     
     const type = currentLibraryType;
@@ -1520,19 +1501,18 @@ if (document.getElementById('mainContent')) {
           return `S${s}: E${first}${first !== last ? `-${last}` : ''}`;
         }).join(', ');
         
-        const showEsc = (show || '').replace(/'/g, "\\'");
         const rewatchCount = Object.values(data.seasons).flat().filter(e => getRepeatCount(e) > 0).length;
         const rewatchStr = rewatchCount > 0 ? ` · ${rewatchCount} rewatch${rewatchCount !== 1 ? 'es' : ''}` : '';
         html += `
-          <div onclick="showLibraryDetail('tv', '${showEsc}', '${show}')" class="bg-white dark:bg-slate-800 rounded-xl p-4 border border-slate-200 dark:border-slate-700 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-700/50 transition-colors group">
+          <div onclick="showLibraryDetail('tv', ${jsArg(show)}, ${jsArg(show)})" class="bg-white dark:bg-slate-800 rounded-xl p-4 border border-slate-200 dark:border-slate-700 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-700/50 transition-colors group">
             <div class="flex items-start gap-4">
               <div class="w-12 h-12 rounded-xl flex items-center justify-center flex-shrink-0" style="background: ${t.color}20">
                 <i class="fas ${t.icon} text-lg" style="color: ${t.color}"></i>
               </div>
               <div class="flex-1 min-w-0">
-                <h4 class="font-semibold text-slate-900 dark:text-white">${show}</h4>
+                <h4 class="font-semibold text-slate-900 dark:text-white">${esc(show)}</h4>
                 <p class="text-sm text-slate-500 dark:text-slate-400 mt-1">${data.totalEpisodes} episodes across ${seasonCount} season${seasonCount > 1 ? 's' : ''}${rewatchStr}</p>
-                <p class="text-xs text-slate-400 mt-2">${seasonSummary}</p>
+                <p class="text-xs text-slate-400 mt-2">${esc(seasonSummary)}</p>
                 <p class="text-xs text-slate-400 mt-1">Last watched: ${formatDateShort(data.lastWatched)}</p>
               </div>
               <i class="fas fa-chevron-right text-slate-400 group-hover:text-slate-600 mt-2"></i>
@@ -1558,17 +1538,16 @@ if (document.getElementById('mainContent')) {
       html = `<div class="space-y-4">`;
       sorted.forEach(([game, data]) => {
         const hours = Math.round(data.totalTime / 60 * 10) / 10;
-        const gameEsc = (game || '').replace(/'/g, "\\'");
         const replayCount = data.entries.filter(e => getRepeatCount(e) > 0).length;
         const replayStr = replayCount > 0 ? ` · ${replayCount} replay${replayCount !== 1 ? 's' : ''}` : '';
         html += `
-          <div onclick="showLibraryDetail('game', '${gameEsc}', '${game}')" class="bg-white dark:bg-slate-800 rounded-xl p-4 border border-slate-200 dark:border-slate-700 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-700/50 transition-colors group">
+          <div onclick="showLibraryDetail('game', ${jsArg(game)}, ${jsArg(game)})" class="bg-white dark:bg-slate-800 rounded-xl p-4 border border-slate-200 dark:border-slate-700 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-700/50 transition-colors group">
             <div class="flex items-center gap-4">
               <div class="w-12 h-12 rounded-xl flex items-center justify-center" style="background: ${t.color}20">
                 <i class="fas ${t.icon} text-lg" style="color: ${t.color}"></i>
               </div>
               <div class="flex-1">
-                <h4 class="font-semibold text-slate-900 dark:text-white">${game}</h4>
+                <h4 class="font-semibold text-slate-900 dark:text-white">${esc(game)}</h4>
                 <p class="text-sm text-slate-500 dark:text-slate-400">${data.sessions} sessions · ${hours}h total${replayStr}</p>
                 <p class="text-xs text-slate-400 mt-1">Last played: ${formatDateShort(data.lastPlayed)}</p>
               </div>
@@ -1596,18 +1575,17 @@ if (document.getElementById('mainContent')) {
       
       html = `<div class="space-y-4">`;
       sorted.forEach(([title, data]) => {
-        const titleEsc = (title || '').replace(/'/g, "\\'");
         const rereadCount = (data.entries || []).filter(e => getRepeatCount(e) > 0).length;
         const rereadStr = rereadCount > 0 ? ` · ${rereadCount} re-read${rereadCount !== 1 ? 's' : ''}` : '';
         const timeStr = data.minutes ? ` · ${data.minutes >= 60 ? `${Math.round(data.minutes / 60 * 10) / 10}h` : `${data.minutes} min`}` : '';
         html += `
-          <div onclick="showLibraryDetail('book', '${titleEsc}', '${title}')" class="bg-white dark:bg-slate-800 rounded-xl p-4 border border-slate-200 dark:border-slate-700 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-700/50 transition-colors group">
+          <div onclick="showLibraryDetail('book', ${jsArg(title)}, ${jsArg(title)})" class="bg-white dark:bg-slate-800 rounded-xl p-4 border border-slate-200 dark:border-slate-700 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-700/50 transition-colors group">
             <div class="flex items-center gap-4">
               <div class="w-12 h-12 rounded-xl flex items-center justify-center" style="background: ${t.color}20">
                 <i class="fas ${t.icon} text-lg" style="color: ${t.color}"></i>
               </div>
               <div class="flex-1">
-                <h4 class="font-semibold text-slate-900 dark:text-white">${title}</h4>
+                <h4 class="font-semibold text-slate-900 dark:text-white">${esc(title)}</h4>
                 <p class="text-sm text-slate-500 dark:text-slate-400">${data.pages} pages · ${data.sessions} sessions${timeStr} ${data.finished ? '· <span class="text-green-500">Finished</span>' : ''}${rereadStr}</p>
                 <p class="text-xs text-slate-400 mt-1">Last read: ${formatDateShort(data.lastRead)}</p>
               </div>
@@ -1633,17 +1611,16 @@ if (document.getElementById('mainContent')) {
       sorted.forEach(([sport, data]) => {
         const inPerson = data.events.filter(e => e.data.venue === 'In Person').length;
         const watched = data.events.length - inPerson;
-        const sportEsc = (sport || '').replace(/'/g, "\\'");
         html += `
-          <div onclick="showLibraryDetail('sports', '${sportEsc}', '${sport}')" class="bg-white dark:bg-slate-800 rounded-xl p-4 border border-slate-200 dark:border-slate-700 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-700/50 transition-colors group">
+          <div onclick="showLibraryDetail('sports', ${jsArg(sport)}, ${jsArg(sport)})" class="bg-white dark:bg-slate-800 rounded-xl p-4 border border-slate-200 dark:border-slate-700 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-700/50 transition-colors group">
             <div class="flex items-start gap-4">
               <div class="w-12 h-12 rounded-xl flex items-center justify-center flex-shrink-0" style="background: ${t.color}20">
                 <i class="fas ${t.icon} text-lg" style="color: ${t.color}"></i>
               </div>
               <div class="flex-1 min-w-0">
-                <h4 class="font-semibold text-slate-900 dark:text-white">${sport}</h4>
+                <h4 class="font-semibold text-slate-900 dark:text-white">${esc(sport)}</h4>
                 <p class="text-sm text-slate-500 dark:text-slate-400 mt-1">${data.events.length} event${data.events.length !== 1 ? 's' : ''}${inPerson ? ` · ${inPerson} in person` : ''}${watched ? ` · ${watched} watched` : ''}</p>
-                <p class="text-xs text-slate-400 mt-2">${data.events.slice(0, 3).map(e => e.data.event).join(', ')}${data.events.length > 3 ? '...' : ''}</p>
+                <p class="text-xs text-slate-400 mt-2">${esc(data.events.slice(0, 3).map(e => e.data.event).join(', '))}${data.events.length > 3 ? '...' : ''}</p>
                 <p class="text-xs text-slate-400 mt-1">Last: ${formatDateShort(data.lastWatched)}</p>
               </div>
               <i class="fas fa-chevron-right text-slate-400 group-hover:text-slate-600 mt-2"></i>
@@ -1669,22 +1646,20 @@ if (document.getElementById('mainContent')) {
       html = `<div class="space-y-4">`;
       sortedGroups.forEach(([groupKey, data]) => {
         const label = data.proj ? `${data.cat} · ${data.proj}` : `${data.cat} (no project)`;
-        const keyEsc = (groupKey || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
-        const labelEsc = (label || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
         const hours = Math.round(data.totalMins / 60 * 10) / 10;
         const subBreakdown = {};
         data.entries.forEach(e => { const s = e.data.subtype || 'Other'; subBreakdown[s] = (subBreakdown[s] || 0) + 1; });
         const subStr = Object.entries(subBreakdown).map(([s, n]) => `${s}: ${n}`).join(', ');
         html += `
-          <div onclick="showLibraryDetail('work', '${keyEsc}', '${labelEsc}')" class="bg-white dark:bg-slate-800 rounded-xl p-4 border border-slate-200 dark:border-slate-700 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-700/50 transition-colors group">
+          <div onclick="showLibraryDetail('work', ${jsArg(groupKey)}, ${jsArg(label)})" class="bg-white dark:bg-slate-800 rounded-xl p-4 border border-slate-200 dark:border-slate-700 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-700/50 transition-colors group">
             <div class="flex items-start gap-4">
               <div class="w-12 h-12 rounded-xl flex items-center justify-center flex-shrink-0" style="background: ${t.color}20">
                 <i class="fas ${t.icon} text-lg" style="color: ${t.color}"></i>
               </div>
               <div class="flex-1 min-w-0">
-                <h4 class="font-semibold text-slate-900 dark:text-white">${label.replace(/</g, '&lt;')}</h4>
+                <h4 class="font-semibold text-slate-900 dark:text-white">${esc(label)}</h4>
                 <p class="text-sm text-slate-500 dark:text-slate-400 mt-1">${data.entries.length} session${data.entries.length !== 1 ? 's' : ''}${hours ? ` · ${hours}h total` : ''}</p>
-                <p class="text-xs text-slate-400 mt-1">${subStr}</p>
+                <p class="text-xs text-slate-400 mt-1">${esc(subStr)}</p>
                 <p class="text-xs text-slate-400 mt-1">Last worked: ${formatDateShort(data.lastWorked)}</p>
               </div>
               <i class="fas fa-chevron-right text-slate-400 group-hover:text-slate-600 mt-2"></i>
@@ -1709,15 +1684,14 @@ if (document.getElementById('mainContent')) {
       html = `<div class="space-y-4">`;
       sorted.forEach(([course, data]) => {
         const thisYearRounds = data.rounds.filter(e => e.date.startsWith(String(thisYear))).length;
-        const courseEsc = (course || '').replace(/'/g, "\\'");
         html += `
-          <div onclick="showLibraryDetail('golf', '${courseEsc}', '${course}')" class="bg-white dark:bg-slate-800 rounded-xl p-4 border border-slate-200 dark:border-slate-700 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-700/50 transition-colors group">
+          <div onclick="showLibraryDetail('golf', ${jsArg(course)}, ${jsArg(course)})" class="bg-white dark:bg-slate-800 rounded-xl p-4 border border-slate-200 dark:border-slate-700 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-700/50 transition-colors group">
             <div class="flex items-center gap-4">
               <div class="w-12 h-12 rounded-xl flex items-center justify-center" style="background: ${t.color}20">
                 <i class="fas ${t.icon} text-lg" style="color: ${t.color}"></i>
               </div>
               <div class="flex-1">
-                <h4 class="font-semibold text-slate-900 dark:text-white">${course}</h4>
+                <h4 class="font-semibold text-slate-900 dark:text-white">${esc(course)}</h4>
                 <p class="text-sm text-slate-500 dark:text-slate-400">${data.rounds.length} round${data.rounds.length !== 1 ? 's' : ''}${thisYearRounds > 0 ? ` · ${thisYearRounds} this year` : ''}</p>
                 <p class="text-xs text-slate-400 mt-1">Last played: ${formatDateShort(data.lastPlayed)}</p>
               </div>
@@ -1740,9 +1714,9 @@ if (document.getElementById('mainContent')) {
                 <i class="fas ${t.icon} text-lg" style="color: ${t.color}"></i>
               </div>
               <div class="flex-1">
-                <h4 class="font-semibold text-slate-900 dark:text-white">${e.data.title}${rewatchBadge}</h4>
+                <h4 class="font-semibold text-slate-900 dark:text-white">${esc(e.data.title)}${rewatchBadge}</h4>
                 <p class="text-sm text-slate-500 dark:text-slate-400">${e.data.rating ? `★ ${e.data.rating}/10 · ` : ''}${formatDateShort(e.date)}</p>
-                ${e.data.notes ? `<p class="text-xs text-slate-400 mt-1">${e.data.notes}</p>` : ''}
+                ${e.data.notes ? `<p class="text-xs text-slate-400 mt-1">${esc(e.data.notes)}</p>` : ''}
               </div>
               <i class="fas fa-chevron-right text-slate-400 group-hover:text-slate-600"></i>
             </div>
@@ -1756,7 +1730,7 @@ if (document.getElementById('mainContent')) {
       html = `<div class="space-y-3">`;
       sorted.forEach(e => {
         const mainField = t.fields[0]?.key;
-        const mainValue = (e.data[mainField] || 'Entry').toString().replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        const mainValue = esc(e.data[mainField] || 'Entry');
         const secondaryInfo = t.fields.slice(1, 3).map(f => e.data[f.key]).filter(Boolean).join(' · ');
         
         html += `
@@ -1767,7 +1741,7 @@ if (document.getElementById('mainContent')) {
               </div>
               <div class="flex-1">
                 <p class="font-medium text-slate-900 dark:text-white">${mainValue}</p>
-                <p class="text-sm text-slate-500 dark:text-slate-400">${secondaryInfo ? secondaryInfo + ' · ' : ''}${formatDateShort(e.date)}</p>
+                <p class="text-sm text-slate-500 dark:text-slate-400">${secondaryInfo ? esc(secondaryInfo) + ' · ' : ''}${formatDateShort(e.date)}</p>
               </div>
               <i class="fas fa-chevron-right text-slate-400 group-hover:text-slate-600"></i>
             </div>
@@ -1804,8 +1778,8 @@ if (document.getElementById('mainContent')) {
     const render = (container, list) => {
       container.innerHTML = list.map(t => `
         <div class="bg-white dark:bg-slate-800 rounded-xl p-4 border border-slate-200 dark:border-slate-700 shadow-sm group">
-          <h4 class="font-medium text-slate-900 dark:text-white text-sm mb-1">${t.title}</h4>
-          ${t.description ? `<p class="text-xs text-slate-500 dark:text-slate-400 mb-2">${t.description}</p>` : ''}
+          <h4 class="font-medium text-slate-900 dark:text-white text-sm mb-1">${esc(t.title)}</h4>
+          ${t.description ? `<p class="text-xs text-slate-500 dark:text-slate-400 mb-2">${esc(t.description)}</p>` : ''}
           ${t.dueDate ? `<p class="text-xs text-blue-600"><i class="fas fa-calendar mr-1"></i>${formatDate(t.dueDate)}</p>` : ''}
           <div class="flex gap-2 mt-3 opacity-0 group-hover:opacity-100 transition-opacity">
             <button onclick="deleteTask('${t.id}')" class="text-xs text-red-500 hover:text-red-700"><i class="fas fa-trash"></i></button>
@@ -1880,13 +1854,13 @@ if (document.getElementById('mainContent')) {
     container.innerHTML = goals.map(g => `
       <div class="bg-white dark:bg-slate-800 rounded-2xl p-5 border border-slate-200 dark:border-slate-700 group">
         <div class="flex items-start justify-between mb-3">
-          <h4 class="font-semibold text-slate-900 dark:text-white">${g.title}</h4>
+          <h4 class="font-semibold text-slate-900 dark:text-white">${esc(g.title)}</h4>
           <div class="flex items-center gap-2">
-            <span class="px-2 py-0.5 bg-blue-100 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 text-xs rounded-full">${g.category}</span>
+            <span class="px-2 py-0.5 bg-blue-100 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 text-xs rounded-full">${esc(g.category)}</span>
             <button onclick="deleteGoal('${g.id}')" class="opacity-0 group-hover:opacity-100 p-1 text-red-500"><i class="fas fa-trash text-xs"></i></button>
           </div>
         </div>
-        <p class="text-sm text-slate-500 dark:text-slate-400 mb-3">${g.description || 'No description'}</p>
+        <p class="text-sm text-slate-500 dark:text-slate-400 mb-3">${esc(g.description || 'No description')}</p>
         <div class="flex items-center gap-3 mb-2">
           <div class="flex-1 h-2 bg-slate-100 dark:bg-slate-700 rounded-full overflow-hidden">
             <div class="h-full gradient-bg rounded-full" style="width: ${g.progress}%"></div>
@@ -1913,7 +1887,7 @@ if (document.getElementById('mainContent')) {
         <div><label class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Link to habit (auto-progress)</label>
           <select id="goalLinkedHabit" class="w-full px-3 py-2 bg-slate-50 dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-lg text-slate-900 dark:text-white text-sm">
             <option value="">None — manual progress</option>
-            ${habits.map(h => `<option value="${h.id}">${h.name}</option>`).join('')}
+            ${habits.map(h => `<option value="${h.id}">${esc(h.name)}</option>`).join('')}
           </select></div>
         <div><label class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Target streak (days)</label>
           <input type="number" id="goalTargetStreak" min="1" value="30" class="w-full px-3 py-2 bg-slate-50 dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-lg text-slate-900 dark:text-white text-sm"></div>
@@ -1930,7 +1904,7 @@ if (document.getElementById('mainContent')) {
       saveData('goals', goals); renderGoals(); closeModal();
     });
   };
-  document.getElementById('addGoalBtn')?.addEventListener('click', addGoalModal);
+  document.getElementById('addGoalBtn')?.addEventListener('click', window.addGoalModal);
   
   // ========================================
   // Habits
@@ -2007,7 +1981,7 @@ if (document.getElementById('mainContent')) {
             <i class="fas ${doneToday ? 'fa-check text-white' : 'fa-circle'} text-lg" style="color: ${doneToday ? '' : h.color}"></i>
           </button>
           <div class="flex-1 min-w-0">
-            <h4 class="font-medium text-slate-900 dark:text-white ${doneToday ? 'line-through opacity-60' : ''}">${(h.name || '').replace(/</g, '&lt;')}</h4>
+            <h4 class="font-medium text-slate-900 dark:text-white ${doneToday ? 'line-through opacity-60' : ''}">${esc(h.name)}</h4>
             <p class="text-sm text-slate-500 dark:text-slate-400">${h.frequency}</p>
           </div>
           <div class="flex items-center gap-2">
@@ -2097,7 +2071,7 @@ if (document.getElementById('mainContent')) {
     }
     heatmapHtml += '</div>';
     
-    openModal(`${(h.name || 'Habit').replace(/</g, '&lt;')} – Stats`, `
+    openModal(`${h.name || 'Habit'} – Stats`, `
       <div class="space-y-6">
         <div class="grid grid-cols-3 gap-4 text-center">
           <div class="bg-slate-50 dark:bg-slate-700 rounded-xl p-4">
@@ -2226,7 +2200,7 @@ if (document.getElementById('mainContent')) {
             <i class="fas ${doneToday ? 'fa-check text-white' : 'fa-broom'} text-lg" style="color: ${doneToday ? '' : c.color}"></i>
           </button>
           <div class="flex-1 min-w-0">
-            <h4 class="font-medium text-slate-900 dark:text-white ${doneToday ? 'line-through opacity-60' : ''}">${(c.name || '').replace(/</g, '&lt;')}</h4>
+            <h4 class="font-medium text-slate-900 dark:text-white ${doneToday ? 'line-through opacity-60' : ''}">${esc(c.name)}</h4>
             <p class="text-sm text-slate-500 dark:text-slate-400">${c.frequency} · ${lastStr}</p>
           </div>
           <div class="flex items-center gap-2">
@@ -2339,7 +2313,7 @@ if (document.getElementById('mainContent')) {
     if (tab === 'analytics') renderAnalytics();
   };
 
-  let renderFinance = () => {
+  const renderFinance = () => {
     if (typeof window.__renderFinancePatched === 'function') {
       return window.__renderFinancePatched();
     }
@@ -2376,7 +2350,7 @@ if (document.getElementById('mainContent')) {
       const dayTxns = byDate[dateStr];
       html += `<div class="mb-4"><div class="text-xs font-medium text-slate-500 dark:text-slate-400 mb-2 px-1">${formatDate(dateStr)}</div>`;
       html += `<div class="space-y-2 txn-date-group" data-date="${dateStr}">`;
-      dayTxns.forEach((t, idx) => {
+      dayTxns.forEach((t) => {
         html += `
       <div class="flex items-center gap-2 p-3 bg-slate-50 dark:bg-slate-700/50 rounded-xl group txn-row" data-txn-id="${t.id}" draggable="true">
         <span class="cursor-grab text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 drag-handle" title="Drag to reorder"><i class="fas fa-grip-vertical text-sm"></i></span>
@@ -2384,8 +2358,8 @@ if (document.getElementById('mainContent')) {
           <i class="fas fa-arrow-${t.type === 'income' ? 'down' : 'up'}"></i>
         </div>
         <div class="flex-1 min-w-0">
-          <p class="font-medium text-slate-900 dark:text-white text-sm truncate">${t.description}</p>
-          <p class="text-xs text-slate-500">${t.category}${t.receiptUrl ? ` · <a href="${(t.receiptUrl || '').replace(/"/g, '&quot;')}" target="_blank" rel="noopener noreferrer" class="text-blue-500 hover:underline">Doc</a>` : ''}</p>
+          <p class="font-medium text-slate-900 dark:text-white text-sm truncate">${esc(t.description)}</p>
+          <p class="text-xs text-slate-500">${esc(t.category)}${t.receiptUrl ? ` · <a href="${safeUrl(t.receiptUrl)}" target="_blank" rel="noopener noreferrer" class="text-blue-500 hover:underline">Doc</a>` : ''}</p>
         </div>
         <p class="font-bold flex-shrink-0 ${t.type === 'income' ? 'text-green-600' : 'text-red-600'}">${t.type === 'income' ? '+' : '-'}${formatCurrency(t.amount)}</p>
         <div class="flex items-center gap-1 opacity-0 group-hover:opacity-100">
@@ -2475,7 +2449,7 @@ if (document.getElementById('mainContent')) {
     return rawName;
   };
   const getAccountOpts = (selectedId) => {
-    const opts = finance.accounts.map(a => `<option value="${a.id}" ${a.id === selectedId ? 'selected' : ''}>${getAccountDisplayName(a).replace(/</g, '&lt;')} (${a.type})</option>`).join('');
+    const opts = finance.accounts.map(a => `<option value="${a.id}" ${a.id === selectedId ? 'selected' : ''}>${esc(getAccountDisplayName(a))} (${a.type})</option>`).join('');
     return `<option value="">— None —</option>${opts}`;
   };
 
@@ -2494,7 +2468,7 @@ if (document.getElementById('mainContent')) {
             <option value="transfer" ${t.type === 'transfer' ? 'selected' : ''}>Transfer (not spending)</option>
           </select></div>
         <div><label class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Description</label>
-          <input type="text" id="txnDesc" required value="${(t.description || '').replace(/"/g, '&quot;')}" class="w-full px-3 py-2 bg-slate-50 dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-lg text-slate-900 dark:text-white text-sm"></div>
+          <input type="text" id="txnDesc" required value="${esc(t.description || '')}" class="w-full px-3 py-2 bg-slate-50 dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-lg text-slate-900 dark:text-white text-sm"></div>
         <div><label class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Amount</label>
           <input type="number" id="txnAmount" required min="0" step="0.01" value="${t.amount}" class="w-full px-3 py-2 bg-slate-50 dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-lg text-slate-900 dark:text-white text-sm"></div>
         <div><label class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Category</label>
@@ -2502,7 +2476,7 @@ if (document.getElementById('mainContent')) {
         <div><label class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Account (optional)</label>
           <select id="txnAccount" class="w-full px-3 py-2 bg-slate-50 dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-lg text-slate-900 dark:text-white text-sm">${acctOpts}</select></div>
         <div><label class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Receipt / document URL (optional)</label>
-          <input type="url" id="txnReceiptUrl" placeholder="https://..." value="${(t.receiptUrl || '').replace(/"/g, '&quot;')}" class="w-full px-3 py-2 bg-slate-50 dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-lg text-slate-900 dark:text-white text-sm"></div>
+          <input type="url" id="txnReceiptUrl" placeholder="https://..." value="${esc(t.receiptUrl || '')}" class="w-full px-3 py-2 bg-slate-50 dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-lg text-slate-900 dark:text-white text-sm"></div>
         <div><label class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Date</label>
           <input type="date" id="txnDate" value="${t.date || getLocalDateString()}" class="w-full px-3 py-2 bg-slate-50 dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-lg text-slate-900 dark:text-white text-sm"></div>
         ${t._lifeLogEntryId ? '<p class="text-xs text-purple-500"><i class="fas fa-link mr-1"></i>Linked to Life Log</p>' : (t.type === 'expense' ? '<button type="button" id="txnAddToLifeLogBtn" class="w-full py-2 border border-purple-300 dark:border-purple-600 text-purple-600 dark:text-purple-400 font-medium rounded-lg hover:bg-purple-50 dark:hover:bg-purple-900/20"><i class="fas fa-book-open mr-2"></i>Add to Life Log</button>' : '')}
@@ -2544,7 +2518,7 @@ if (document.getElementById('mainContent')) {
         }
       }
     });
-    document.getElementById('txnAddToLifeLogBtn')?.addEventListener('click', () => addFinanceTxnToLifeLog(id));
+    document.getElementById('txnAddToLifeLogBtn')?.addEventListener('click', () => window.addFinanceTxnToLifeLog(id));
   };
 
   window.addFinanceTxnToLifeLog = (txnId) => {
@@ -2808,8 +2782,8 @@ if (document.getElementById('mainContent')) {
             isGroup: false,
             dragData: `acc:${a.id}`,
             icon: getAccountIcon(a.type),
-            title: displayTitle.replace(/</g, '&lt;'),
-            subtitle: (ACCOUNT_TYPE_LABELS[a.type] || a.type || 'Other').replace(/</g, '&lt;'),
+            title: esc(displayTitle),
+            subtitle: esc(ACCOUNT_TYPE_LABELS[a.type] || a.type || 'Other'),
             balance: formatCurrency(bal),
             extra
           })}</div>`;
@@ -2817,12 +2791,12 @@ if (document.getElementById('mainContent')) {
           const totalBal = group.reduce((s, a) => s + (parseFloat(a.currentBalance) || 0), 0);
           const groupId = 'inst-' + instLabel.replace(/\s+/g, '-').replace(/[^a-zA-Z0-9-]/g, '');
           const collapsed = getCollapsedInstitutions().has(instLabel);
-          html += `<div class="account-slot-wrapper mb-2" data-drag="inst:${instLabel.replace(/"/g, '&quot;')}">
+          html += `<div class="account-slot-wrapper mb-2" data-drag="inst:${esc(instLabel)}">
             ${accountSlotHtml({
               isGroup: true,
-              dragData: `inst:${instLabel.replace(/"/g, '&quot;')}`,
+              dragData: `inst:${esc(instLabel)}`,
               icon: 'building-columns',
-              title: instLabel.replace(/</g, '&lt;'),
+              title: esc(instLabel),
               subtitle: `${group.length} accounts`,
               balance: formatCurrency(totalBal),
               startCollapsed: collapsed
@@ -2846,8 +2820,8 @@ if (document.getElementById('mainContent')) {
             isGroup: false,
             dragData: `acc:${a.id}`,
             icon: getAccountIcon(a.type),
-            title: (a.name || 'Account').replace(/</g, '&lt;'),
-            subtitle: (ACCOUNT_TYPE_LABELS[a.type] || a.type || 'Other').replace(/</g, '&lt;'),
+            title: esc(a.name || 'Account'),
+            subtitle: esc(ACCOUNT_TYPE_LABELS[a.type] || a.type || 'Other'),
             balance: formatCurrency(bal),
             extra
           })}</div>`;
@@ -2868,8 +2842,8 @@ if (document.getElementById('mainContent')) {
         <i class="fas fa-${getAccountIcon(a.type)} text-blue-600 dark:text-blue-400"></i>
       </div>
       <div class="flex-1 min-w-0">
-        <p class="font-semibold text-slate-900 dark:text-white truncate">${(a.name || 'Account').replace(/</g, '&lt;')}</p>
-        <p class="text-xs text-slate-500 capitalize">${ACCOUNT_TYPE_LABELS[a.type] || a.type || 'other'}</p>
+        <p class="font-semibold text-slate-900 dark:text-white truncate">${esc(a.name || 'Account')}</p>
+        <p class="text-xs text-slate-500 capitalize">${esc(ACCOUNT_TYPE_LABELS[a.type] || a.type || 'other')}</p>
       </div>
       <div class="account-balance-col flex items-center justify-end flex-shrink-0">
         <p class="font-bold text-slate-900 dark:text-white tabular-nums">${formatCurrency(bal)}</p>
@@ -3002,13 +2976,13 @@ if (document.getElementById('mainContent')) {
     openModal('Edit Account', `
       <form id="accountEditForm" class="space-y-4">
         <div><label class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Name</label>
-          <input type="text" id="accountEditName" required value="${(a.name || '').replace(/"/g, '&quot;')}" class="w-full px-3 py-2 bg-slate-50 dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-lg text-slate-900 dark:text-white text-sm"></div>
+          <input type="text" id="accountEditName" required value="${esc(a.name || '')}" class="w-full px-3 py-2 bg-slate-50 dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-lg text-slate-900 dark:text-white text-sm"></div>
         <div><label class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Type</label>
           <select id="accountEditType" class="w-full px-3 py-2 bg-slate-50 dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-lg text-slate-900 dark:text-white text-sm">
             ${accountTypeOptionsHtml(a.type)}
           </select></div>
         <div><label class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Institution (optional)</label>
-          <input type="text" id="accountEditInstitution" placeholder="e.g. Fidelity, Wealthfront" value="${(a.institution || '').replace(/"/g, '&quot;')}" class="w-full px-3 py-2 bg-slate-50 dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-lg text-slate-900 dark:text-white text-sm"></div>
+          <input type="text" id="accountEditInstitution" placeholder="e.g. Fidelity, Wealthfront" value="${esc(a.institution || '')}" class="w-full px-3 py-2 bg-slate-50 dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-lg text-slate-900 dark:text-white text-sm"></div>
         <p class="text-xs text-slate-500">Same institution = grouped with combined balance</p>
         <button type="submit" class="w-full py-2.5 gradient-bg text-white font-medium rounded-lg"><i class="fas fa-save mr-2"></i>Save</button>
       </form>
@@ -3308,13 +3282,13 @@ if (document.getElementById('mainContent')) {
     container.innerHTML = `<div class="grid gap-4">${journal.sort((a, b) => new Date(b.date) - new Date(a.date)).map(j => `
       <div class="bg-white dark:bg-slate-800 rounded-2xl p-5 border border-slate-200 dark:border-slate-700 group">
         <div class="flex items-start justify-between mb-3">
-          <h4 class="font-semibold text-slate-900 dark:text-white">${j.title}</h4>
+          <h4 class="font-semibold text-slate-900 dark:text-white">${esc(j.title)}</h4>
           <div class="flex items-center gap-2">
             <span class="text-xs text-slate-500">${formatDate(j.date)}</span>
             <button onclick="deleteJournal('${j.id}')" class="opacity-0 group-hover:opacity-100 p-1 text-red-500"><i class="fas fa-trash text-xs"></i></button>
           </div>
         </div>
-        <p class="text-sm text-slate-600 dark:text-slate-400 line-clamp-3">${j.content || ''}</p>
+        <p class="text-sm text-slate-600 dark:text-slate-400 line-clamp-3">${esc(j.content)}</p>
       </div>
     `).join('')}</div>`;
   };
@@ -3339,7 +3313,7 @@ if (document.getElementById('mainContent')) {
       saveData('journal', journal); renderJournal(); closeModal();
     });
   };
-  document.getElementById('addJournalBtn')?.addEventListener('click', addJournalModal);
+  document.getElementById('addJournalBtn')?.addEventListener('click', window.addJournalModal);
   
   // ========================================
   // Stats
@@ -3399,7 +3373,7 @@ if (document.getElementById('mainContent')) {
           <i class="fas ${it.icon} text-sm"></i>
         </button>
         <div class="flex-1 min-w-0">
-          <p class="text-sm font-medium text-slate-900 dark:text-white truncate">${(it.label || '').replace(/</g, '&lt;')}</p>
+          <p class="text-sm font-medium text-slate-900 dark:text-white truncate">${esc(it.label)}</p>
           <p class="text-xs text-slate-500 dark:text-slate-400">${it.sub}</p>
         </div>
         ${badge}
@@ -3433,7 +3407,7 @@ if (document.getElementById('mainContent')) {
       return `<div class="flex items-center gap-3 p-2.5 bg-slate-50 dark:bg-slate-700/50 rounded-xl">
         <div class="w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0" style="background: ${ev.color}20; color: ${ev.color}"><i class="fas ${ev.icon} text-sm"></i></div>
         <div class="flex-1 min-w-0">
-          <p class="text-sm font-medium text-slate-900 dark:text-white truncate">${(ev.title || '').replace(/</g, '&lt;')}</p>
+          <p class="text-sm font-medium text-slate-900 dark:text-white truncate">${esc(ev.title)}</p>
           <p class="text-xs text-slate-500 dark:text-slate-400">${when}</p>
         </div>
       </div>`;
@@ -3500,7 +3474,6 @@ if (document.getElementById('mainContent')) {
     if (consEl) {
       const last7 = [];
       for (let i = 6; i >= 0; i--) { const d = new Date(today); d.setDate(d.getDate() - i); last7.push(d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0')); }
-      const todayStr = getLocalDateString();
       const habitDone = habits.length ? Math.round(habits.reduce((s, h) => s + last7.filter(d => (h.completions || []).includes(d)).length, 0) / (habits.length * 7) * 100) : null;
       const choresDoneToday = chores.filter(c => isChoreDoneToday(c)).length;
       const choresDue = chores.filter(c => isChoreDue(c) && !isChoreDoneToday(c)).length;
@@ -3567,7 +3540,7 @@ if (document.getElementById('mainContent')) {
     if (!query) { panel.classList.add('hidden'); panel.innerHTML = ''; return; }
     const matches = buildSearchIndex().filter(it => it.text.includes(query)).slice(0, 40);
     if (matches.length === 0) {
-      panel.innerHTML = `<div class="p-4 text-sm text-slate-500 dark:text-slate-400 text-center">No results for "${query.replace(/</g, '&lt;')}"</div>`;
+      panel.innerHTML = `<div class="p-4 text-sm text-slate-500 dark:text-slate-400 text-center">No results for "${esc(query)}"</div>`;
       panel.classList.remove('hidden');
       return;
     }
@@ -3575,8 +3548,8 @@ if (document.getElementById('mainContent')) {
       <button type="button" onclick="openSearchResult('${m.kind}','${m.id}')" class="w-full flex items-center gap-3 p-2.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors text-left">
         <div class="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0" style="background:${m.color}20;color:${m.color}"><i class="fas ${m.icon} text-sm"></i></div>
         <div class="flex-1 min-w-0">
-          <p class="text-sm font-medium text-slate-900 dark:text-white truncate">${(m.title || '').toString().replace(/</g, '&lt;')}</p>
-          <p class="text-xs text-slate-500 dark:text-slate-400 truncate">${(m.sub || '').toString().replace(/</g, '&lt;')}</p>
+          <p class="text-sm font-medium text-slate-900 dark:text-white truncate">${esc(m.title)}</p>
+          <p class="text-xs text-slate-500 dark:text-slate-400 truncate">${esc(m.sub)}</p>
         </div>
       </button>`).join('') + `</div>`;
     panel.classList.remove('hidden');
@@ -3653,7 +3626,7 @@ if (document.getElementById('mainContent')) {
     [...lifeLog].sort((a, b) => (b.date || '').localeCompare(a.date || '')).forEach(e => {
       const t = ACTIVITY_TYPES[e.type];
       const summary = e.type === 'work' ? (e.data?.title || 'Work session') : (e.data?.[t?.fields?.[0]?.key] || t?.name || 'Entry');
-      const details = Object.entries(e.data || {}).filter(([k, v]) => v !== '' && v !== null && v !== undefined && typeof v !== 'boolean').map(([k, v]) => `${k}: ${v}`).join('; ');
+      const details = Object.entries(e.data || {}).filter(([, v]) => v !== '' && v !== null && v !== undefined && typeof v !== 'boolean').map(([k, v]) => `${k}: ${v}`).join('; ');
       rows.push([e.date || '', t?.name || e.type, summary, details]);
     });
     downloadCsv(`life-erp-lifelog-${getLocalDateString()}.csv`, rows);
@@ -3756,7 +3729,7 @@ if (document.getElementById('mainContent')) {
       const allMetrics = new Set(['Steps', 'Weight', 'Sleep (hrs)', 'Water (glasses)', 'Calories']);
       healthEntries.forEach(e => { if (e.data?.metric) allMetrics.add(e.data.metric); });
       const currentVal = metricSelect.value;
-      metricSelect.innerHTML = [...allMetrics].map(m => `<option value="${m}" ${m === currentVal ? 'selected' : ''}>${m.replace(/</g, '&lt;')}</option>`).join('');
+      metricSelect.innerHTML = [...allMetrics].map(m => `<option value="${esc(m)}" ${m === currentVal ? 'selected' : ''}>${esc(m)}</option>`).join('');
     }
     
     // Render trend chart
@@ -3855,8 +3828,8 @@ if (document.getElementById('mainContent')) {
               <i class="fas ${t.icon || 'fa-dumbbell'}" style="color: ${t.color || '#3b82f6'}"></i>
             </div>
             <div class="flex-1 min-w-0">
-              <p class="font-medium text-slate-900 dark:text-white text-sm truncate">${String(title).replace(/</g, '&lt;')}</p>
-              <p class="text-xs text-slate-500">${formatDate(e.date)}${details ? ' · ' + details : ''}</p>
+              <p class="font-medium text-slate-900 dark:text-white text-sm truncate">${esc(title)}</p>
+              <p class="text-xs text-slate-500">${formatDate(e.date)}${details ? ' · ' + esc(details) : ''}</p>
             </div>
           </div>`;
         }).join('')}</div>`;
@@ -4026,7 +3999,7 @@ if (document.getElementById('mainContent')) {
       saveBtn.onclick = async () => {
         const name = nameEl.value.trim();
         if (!name) return;
-        const { error } = await window.dataService?.updateDisplayName?.(name);
+        const { error } = (await window.dataService?.updateDisplayName?.(name)) ?? {};
         if (error) alert('Failed to update: ' + error.message);
         else {
           document.getElementById('userDisplayName').textContent = name;
@@ -4088,8 +4061,8 @@ if (document.getElementById('mainContent')) {
     } catch (e) { testErr = e.message || String(e); }
     el.innerHTML = `
       <p class="text-emerald-600 dark:text-emerald-400"><i class="fas fa-cloud mr-2"></i>Supabase connected</p>
-      <p class="text-slate-500 dark:text-slate-400 text-xs mt-1">Signed in as ${(session.user?.email || 'unknown').replace(/</g, '&lt;')}</p>
-      <p class="text-slate-500 dark:text-slate-400 mt-2"><strong>Storage:</strong> ${testOk ? 'Cloud sync active' : 'Cloud sync (fetch test failed: ' + testErr + ')'}</p>
+      <p class="text-slate-500 dark:text-slate-400 text-xs mt-1">Signed in as ${esc(session.user?.email || 'unknown')}</p>
+      <p class="text-slate-500 dark:text-slate-400 mt-2"><strong>Storage:</strong> ${testOk ? 'Cloud sync active' : 'Cloud sync (fetch test failed: ' + esc(testErr) + ')'}</p>
       <p class="text-slate-500 dark:text-slate-400 text-xs mt-2">Sync merges devices by record ID — signing in never wipes the larger dataset.</p>
       <button type="button" id="mergeCloudSyncBtn" class="mt-3 w-full py-2.5 bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 text-sm font-medium rounded-lg hover:bg-blue-200 dark:hover:bg-blue-900/50 transition-colors">
         <i class="fas fa-code-branch mr-2"></i>Merge this device with cloud
@@ -4150,7 +4123,7 @@ if (document.getElementById('mainContent')) {
         cloudEl.innerHTML = `
           <div class="flex items-center gap-2 px-3 py-1.5 bg-emerald-100 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-300 rounded-xl text-sm">
             <i class="fas fa-cloud text-emerald-500"></i>
-            <span class="hidden sm:inline truncate max-w-[120px]" title="${email}">${displayName}</span>
+            <span class="hidden sm:inline truncate max-w-[120px]" title="${esc(email)}">${esc(displayName)}</span>
             <button id="cloudSignOut" class="p-1 hover:bg-emerald-200 dark:hover:bg-emerald-800/50 rounded" title="Sign out"><i class="fas fa-sign-out-alt text-xs"></i></button>
           </div>
         `;

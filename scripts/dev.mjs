@@ -24,7 +24,8 @@ const env = await localSupabase();
 const run = () => build(env ? { mode: 'local', env } : { mode: 'offline' });
 
 await run();
-await serve({ site: 'dist/site', apps: 'dist/apps', port });
+const dist = process.env.DIST_DIR || 'dist';
+await serve({ site: `${dist}/site`, apps: `${dist}/apps`, port });
 
 let timer;
 let queue = Promise.resolve();
@@ -32,7 +33,10 @@ for (const dir of ['apps', 'shared']) {
   watch(dir, { recursive: true }, () => {
     clearTimeout(timer);
     timer = setTimeout(() => {
-      queue = queue.then(run).then(() => console.log('Rebuilt'), (e) => console.error(e.message));
+      queue = queue.then(run).then(
+        () => console.log('Rebuilt'),
+        (e) => console.error(e.message),
+      );
     }, 150);
   });
 }

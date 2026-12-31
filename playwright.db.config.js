@@ -6,10 +6,13 @@ const port = 4198;
 export default {
   ...base,
   testDir: 'tests-db',
+  outputDir: 'test-results-db',
+  workers: 1, // every test signs in as the same user
   use: { ...base.use, baseURL: `http://localhost:${port}` },
   webServer: {
     command: 'node scripts/dev.mjs',
-    env: { PORT: String(port) },
+    // Its own build folder, so both test suites can run at the same time.
+    env: { PORT: String(port), DIST_DIR: 'dist-db' },
     url: `http://localhost:${port}/`,
     reuseExistingServer: false,
   },

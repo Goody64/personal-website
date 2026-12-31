@@ -51,6 +51,9 @@ export async function expectMovieSaved(page, title) {
   await page.waitForFunction(() => typeof window.openLogModal === 'function');
   await page.evaluate(() => window.showSection('lifelog'));
   await expect(page.locator('#lifelog').getByText(title)).toBeVisible();
-  await page.evaluate(() => { window.showSection('library'); window.setLibraryType('movie'); });
+  await page.evaluate(() => {
+    window.showSection('library');
+    window.setLibraryType('movie');
+  });
   await expect(page.locator('#libraryContent').getByText(title)).toBeVisible();
 }

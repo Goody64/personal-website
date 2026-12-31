@@ -79,11 +79,12 @@ async function buildApp({ app, out, links, version, supabase, env }) {
   }
 }
 
+/** @param {{ mode?: string, env?: Record<string, string | undefined> }} [options] */
 export async function build({ mode, env = process.env } = {}) {
   const supabase = readSupabase(env, mode);
   const version = env.GITHUB_SHA || String(Date.now());
   const apps = JSON.parse(await readFile(path.join(ROOT, 'apps.json'), 'utf8'));
-  const dist = path.join(ROOT, 'dist');
+  const dist = path.join(ROOT, process.env.DIST_DIR || 'dist');
   const linksBy = (key) => Object.fromEntries(Object.entries(apps).map(([name, a]) => [name, a[key]]));
   await rm(dist, { recursive: true, force: true });
   for (const [app, { path: mount }] of Object.entries(apps)) {

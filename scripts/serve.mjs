@@ -36,11 +36,11 @@ async function resolveFile(root, pathname) {
 export function serve({ site, apps, port }) {
   const server = http.createServer(async (req, res) => {
     try {
-      const url = new URL(req.url, 'http://localhost');
+      const url = new URL(req.url || '/', 'http://localhost');
       const app = (req.headers.host || '').match(/^([a-z]+)\.localhost(:|$)/)?.[1];
       const root = path.resolve(app && apps ? path.join(apps, app) : site);
       const found = await resolveFile(root, decodeURIComponent(url.pathname));
-      if (found?.redirect) {
+      if (found?.redirect !== undefined) {
         res.writeHead(301, { Location: found.redirect + url.search }).end();
         return;
       }

@@ -515,7 +515,7 @@
             html += `<div class="flex items-center gap-2 p-3 bg-slate-50 dark:bg-slate-700/50 rounded-xl group txn-row ${rowCls}" data-txn-id="${t.id}" draggable="true">
               <span class="cursor-grab text-slate-400 drag-handle"><i class="fas fa-grip-vertical text-sm"></i></span>
               <div class="w-10 h-10 flex-shrink-0 ${boxCls} rounded-lg flex items-center justify-center"><i class="fas ${iconCls}"></i></div>
-              <div class="flex-1 min-w-0"><p class="font-medium text-slate-900 dark:text-white text-sm truncate">${(t.description || '').replace(/</g, '&lt;')}</p><p class="text-xs text-slate-500">${t.category || ''} · ${srcTags}${isPairedShadow ? ' <span class="text-amber-500">(excluded from totals)</span>' : ''}</p></div>
+              <div class="flex-1 min-w-0"><p class="font-medium text-slate-900 dark:text-white text-sm truncate">${esc(t.description)}</p><p class="text-xs text-slate-500">${esc(t.category)} · ${srcTags}${isPairedShadow ? ' <span class="text-amber-500">(excluded from totals)</span>' : ''}</p></div>
               <p class="font-bold flex-shrink-0 ${amtCls}">${sign}${api.formatCurrency(t.amount)}</p>
               <div class="flex items-center gap-1 opacity-0 group-hover:opacity-100">
                 ${lifeLogBtn}
@@ -644,9 +644,9 @@
       const s = spent[cat] || 0;
       const pct = budget > 0 ? Math.min(100, Math.round(s / budget * 100)) : 0;
       const color = pct >= 100 ? '#ef4444' : pct >= 80 ? '#f59e0b' : '#10b981';
-      return `<div class="mb-3"><div class="flex justify-between text-sm mb-1"><span class="text-slate-600 dark:text-slate-300">${cat}</span><span class="font-medium">${api.formatCurrency(s)}${budget ? ' / ' + api.formatCurrency(budget) : ''}</span></div>
+      return `<div class="mb-3"><div class="flex justify-between text-sm mb-1"><span class="text-slate-600 dark:text-slate-300">${esc(cat)}</span><span class="font-medium">${api.formatCurrency(s)}${budget ? ' / ' + api.formatCurrency(budget) : ''}</span></div>
         ${budget ? `<div class="h-2 bg-slate-100 dark:bg-slate-700 rounded-full overflow-hidden"><div class="h-full rounded-full" style="width:${pct}%;background:${color}"></div></div>` : ''}
-        <input type="number" min="0" step="1" data-budget-cat="${cat}" value="${budget || ''}" placeholder="Set budget" class="mt-1 w-full px-2 py-1 text-xs bg-slate-50 dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-lg text-slate-900 dark:text-white"></div>`;
+        <input type="number" min="0" step="1" data-budget-cat="${esc(cat)}" value="${budget || ''}" placeholder="Set budget" class="mt-1 w-full px-2 py-1 text-xs bg-slate-50 dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-lg text-slate-900 dark:text-white"></div>`;
     }).join('');
     el.querySelectorAll('[data-budget-cat]').forEach(inp => {
       inp.addEventListener('change', () => {
@@ -665,8 +665,8 @@
     const list = api.finance.recurring || [];
     if (!list.length) { el.innerHTML = '<p class="text-sm text-slate-400 text-center py-4">No recurring transactions</p>'; return; }
     el.innerHTML = list.map(r => `<div class="flex items-center justify-between p-3 bg-slate-50 dark:bg-slate-700/50 rounded-xl mb-2">
-      <div><p class="text-sm font-medium text-slate-900 dark:text-white">${(r.description || '').replace(/</g, '&lt;')}</p>
-      <p class="text-xs text-slate-500">${r.cadence} · next ${r.nextDate} · ${api.formatCurrency(r.amount)}</p></div>
+      <div><p class="text-sm font-medium text-slate-900 dark:text-white">${esc(r.description)}</p>
+      <p class="text-xs text-slate-500">${esc(r.cadence)} · next ${esc(r.nextDate)} · ${api.formatCurrency(r.amount)}</p></div>
       <button type="button" data-del-recurring="${r.id}" class="p-2 text-red-400 hover:text-red-600"><i class="fas fa-trash text-xs"></i></button></div>`).join('');
     el.querySelectorAll('[data-del-recurring]').forEach(btn => btn.addEventListener('click', () => {
       api.finance.recurring = api.finance.recurring.filter(x => x.id !== btn.dataset.delRecurring);
@@ -743,7 +743,7 @@
     const banks = accts.filter(a => ['checking', 'savings', 'cash'].includes(a.type));
     const cards = accts.filter(a => a.type === 'credit_card');
     const other = accts.filter(a => !banks.includes(a) && !cards.includes(a));
-    const opt = (a) => `<option value="${a.id}"${a.id === selectedId ? ' selected' : ''}>${(a.name || 'Account').replace(/</g, '&lt;')}</option>`;
+    const opt = (a) => `<option value="${a.id}"${a.id === selectedId ? ' selected' : ''}>${esc(a.name || 'Account')}</option>`;
     let html = '<option value="">— Select account —</option>';
     if (banks.length) html += `<optgroup label="Bank accounts">${banks.map(opt).join('')}</optgroup>`;
     if (cards.length) html += `<optgroup label="Credit cards">${cards.map(opt).join('')}</optgroup>`;
@@ -943,7 +943,7 @@
         return;
       }
       document.getElementById('importPreview').innerHTML = `<p class="font-medium mb-1">${parsedRows.length} transactions found</p>` +
-        parsedRows.slice(0, 8).map(r => `<div class="py-1 border-b border-slate-100 dark:border-slate-700">${r.date} · ${r.description} · ${r.type === 'transfer' ? '↔' : ''}${api.formatCurrency(r.amount)}${r.type === 'transfer' ? ' (transfer)' : ''}</div>`).join('') +
+        parsedRows.slice(0, 8).map(r => `<div class="py-1 border-b border-slate-100 dark:border-slate-700">${esc(r.date)} · ${esc(r.description)} · ${r.type === 'transfer' ? '↔' : ''}${api.formatCurrency(r.amount)}${r.type === 'transfer' ? ' (transfer)' : ''}</div>`).join('') +
         (parsedRows.length > 8 ? `<p class="text-slate-400 mt-1">+${parsedRows.length - 8} more</p>` : '') +
         (() => {
           const max = Math.max(...parsedRows.map(r => r.amount || 0), 0);
@@ -998,7 +998,7 @@
     const cur = financeAccountFilter;
     sel.innerHTML = '<option value="all">All accounts</option><option value="none">Unlinked</option>' +
       (api.finance.accounts || []).map(a =>
-        `<option value="${a.id}">${(a.name || 'Account').replace(/</g, '&lt;')}${a.type === 'credit_card' ? ' (card)' : ''}</option>`
+        `<option value="${a.id}">${esc(a.name || 'Account')}${a.type === 'credit_card' ? ' (card)' : ''}</option>`
       ).join('');
     if ([...sel.options].some(o => o.value === cur)) sel.value = cur;
   }
@@ -1271,7 +1271,7 @@
 
   function renderPalette(panel, query) {
     if (!paletteItems.length) {
-      panel.innerHTML = `<div class="p-4 text-sm text-slate-500 text-center">No results for "${query.replace(/</g, '&lt;')}"</div>`;
+      panel.innerHTML = `<div class="p-4 text-sm text-slate-500 text-center">No results for "${esc(query)}"</div>`;
       panel.classList.remove('hidden');
       return;
     }
@@ -1283,7 +1283,7 @@
       }
       return `<button type="button" data-palette-idx="${i}" onclick="openSearchResult('${m.kind}','${m.id}')" class="palette-item w-full flex items-center gap-3 p-2.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-700 text-left ${i === paletteIndex ? 'bg-blue-50 dark:bg-blue-900/30 ring-1 ring-blue-500' : ''}">
         <div class="w-8 h-8 rounded-lg flex items-center justify-center" style="background:${m.color}20;color:${m.color}"><i class="fas ${m.icon} text-sm"></i></div>
-        <div><p class="text-sm font-medium text-slate-900 dark:text-white truncate">${(m.title || '').toString().replace(/</g, '&lt;')}</p><p class="text-xs text-slate-500 truncate">${(m.sub || '').toString().replace(/</g, '&lt;')}</p></div></button>`;
+        <div><p class="text-sm font-medium text-slate-900 dark:text-white truncate">${esc(m.title)}</p><p class="text-xs text-slate-500 truncate">${esc(m.sub)}</p></div></button>`;
     }).join('') + '</div>';
     panel.querySelectorAll('[data-palette-idx]').forEach(btn => {
       btn.addEventListener('click', () => activatePaletteItem(paletteItems[+btn.dataset.paletteIdx]));

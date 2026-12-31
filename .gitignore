@@ -1,7 +1,10 @@
 supabase/.temp/
+supabase/.branches/
 apps/life/js/admin-config.js
 node_modules/
 dist/
+dist-db/
 test-results/
+test-results-db/
 playwright-report/
 .env*

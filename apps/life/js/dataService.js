@@ -113,6 +113,11 @@ const dataService = {
   _supabase: null,
   _useCloud: false,
   _userId: null,
+  // Domains this page must merge with the cloud before saving, because it never
+  // loaded them or another device changed them. Saving outright would erase records.
+  _mergeBeforeSave: new Set(),
+  _seenAt: {},
+  _saveQueue: {},
 
   // Local cache key. When signed in, namespace by user id so different accounts
   // (or anonymous use) never share a cache — prevents data bleeding across accounts.
@@ -234,72 +239,101 @@ const dataService = {
     return mergeAllPayloads(localPayload, cloudPayload);
   },
 
+  /** The cloud copy of a domain, or null if there is none. Throws if it cannot be read. */
   async getCloudOnly(domain) {
-    try {
-      if (!this._useCloud || !this._supabase) return null;
-      const { data: { user } } = await this._supabase.auth.getUser();
-      if (!user) return null;
-      const { data, error } = await this._supabase
-        .from('user_data')
-        .select('data')
-        .eq('user_id', user.id)
-        .eq('domain', domain)
-        .maybeSingle();
-      if (error) {
-        console.warn('Supabase getCloudOnly error:', error);
-        return null;
-      }
-      return data?.data ?? null;
-    } catch (err) {
-      console.warn('DataService getCloudOnly error:', err);
-      return null;
-    }
+    if (!this._useCloud || !this._supabase) return null;
+    const { data: { user }, error: userError } = await this._supabase.auth.getUser();
+    if (userError || !user) throw userError || new Error('Not signed in');
+    this._userId = user.id;
+    const { data, error } = await this._supabase
+      .from('user_data')
+      .select('data, updated_at')
+      .eq('user_id', user.id)
+      .eq('domain', domain)
+      .maybeSingle();
+    if (error) throw error;
+    this._seenAt[domain] = data ? Date.parse(data.updated_at) : null;
+    return data?.data ?? null;
   },
 
   async get(domain) {
-    try {
-      if (!this._useCloud || !this._supabase) {
-        return getLocal(this._key(domain)) ?? getDefault(domain);
-      }
-      const { data: { user } } = await this._supabase.auth.getUser();
-      if (!user) return getLocal(this._key(domain)) ?? getDefault(domain);
-      this._userId = user.id;
-      const cloud = await this.getCloudOnly(domain);
-      const local = getLocal(this._key(domain)); // this user's own cached copy
-      if (cloud != null && domainHasContent(domain, local)) {
-        const merged = mergeDomain(domain, local, cloud);
-        setLocal(this._key(domain), merged);
-        return merged;
-      }
-      const result = cloud ?? local ?? getDefault(domain);
-      if (result != null) setLocal(this._key(domain), result);
-      return result;
-    } catch (err) {
-      console.warn('DataService get error:', err);
+    if (!this._useCloud || !this._supabase) {
       return getLocal(this._key(domain)) ?? getDefault(domain);
     }
+    let cloud;
+    try {
+      cloud = await this.getCloudOnly(domain);
+    } catch (err) {
+      console.warn('DataService get error:', err);
+      this._mergeBeforeSave.add(domain);
+      this._report('load-failed', domain);
+      return getLocal(this._key(domain)) ?? getDefault(domain);
+    }
+    const local = getLocal(this._key(domain)); // this user's own cached copy
+    const result = cloud != null && domainHasContent(domain, local)
+      ? mergeDomain(domain, local, cloud)
+      : cloud ?? local ?? getDefault(domain);
+    setLocal(this._key(domain), result);
+    return result;
   },
 
-  async save(domain, data) {
-    let user = null;
-    if (this._useCloud && this._supabase) {
-      try { ({ data: { user } } = await this._supabase.auth.getUser()); } catch {}
-      if (user) this._userId = user.id;
-    }
-    setLocal(this._key(domain), data); // cache locally (namespaced per user when signed in)
+  /** Saves on this device, then to the cloud. Resolves to false if the cloud save failed. */
+  save(domain, data) {
+    const snapshot = JSON.parse(JSON.stringify(data));
+    setLocal(this._key(domain), snapshot); // cache locally (namespaced per user when signed in)
+    if (!this._useCloud || !this._supabase) return Promise.resolve(true);
+    // One at a time per domain, so an older save can never land after a newer one.
+    const run = (this._saveQueue[domain] || Promise.resolve()).then(() => this._saveToCloud(domain, snapshot));
+    this._saveQueue[domain] = run;
+    return run;
+  },
+
+  async _saveToCloud(domain, data) {
     try {
-      if (!this._useCloud || !this._supabase || !user) return;
-      await this._supabase
+      const { data: { user }, error: userError } = await this._supabase.auth.getUser();
+      if (userError || !user) throw userError || new Error('Not signed in');
+      if (!this._mergeBeforeSave.has(domain)) {
+        const { data: row, error } = await this._supabase
+          .from('user_data')
+          .select('updated_at')
+          .eq('user_id', user.id)
+          .eq('domain', domain)
+          .maybeSingle();
+        if (error) throw error;
+        const cloudAt = row ? Date.parse(row.updated_at) : null;
+        if (cloudAt !== (this._seenAt[domain] ?? null)) {
+          this._mergeBeforeSave.add(domain);
+          this._report('changed-elsewhere', domain);
+        }
+      }
+      let toSave = data;
+      if (this._mergeBeforeSave.has(domain)) {
+        const cloud = await this.getCloudOnly(domain);
+        if (cloud != null) toSave = mergeDomain(domain, data, cloud);
+        setLocal(this._key(domain), toSave);
+      }
+      const { data: saved, error } = await this._supabase
         .from('user_data')
         .upsert({
           user_id: user.id,
           domain,
-          data,
+          data: toSave,
           updated_at: new Date().toISOString()
-        }, { onConflict: 'user_id,domain' });
+        }, { onConflict: 'user_id,domain' })
+        .select('updated_at')
+        .single();
+      if (error) throw error;
+      this._seenAt[domain] = Date.parse(saved.updated_at);
+      return true;
     } catch (err) {
       console.warn('DataService save error:', err);
+      this._report('save-failed', domain);
+      return false;
     }
+  },
+
+  _report(status, domain) {
+    window.dispatchEvent(new CustomEvent('lifeerp:sync', { detail: { status, domain } }));
   },
 
   async loadAll() {
