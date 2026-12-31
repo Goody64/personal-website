@@ -12,7 +12,7 @@ Follow these steps to enable cloud sync for Life ERP. **No credit card required.
 ## 2. Run the SQL
 
 1. In your Supabase project, open **SQL Editor**
-2. Paste and run the contents of `SUPABASE_SETUP.sql` (or the SQL below)
+2. Paste and run the contents of `supabase/setup/life.sql` (or the SQL below)
 3. This creates the `user_data` table and Row Level Security (RLS) policies
 
 ```sql
@@ -91,7 +91,7 @@ Live bank sync keeps your SimpleFIN **Access URL** on the server (never in the b
 
 ### 1. Run the bank_links migration
 
-In **SQL Editor**, run the `bank_links` section from `SUPABASE_SETUP.sql` (or re-run the full file if this is a fresh setup).
+In **SQL Editor**, run the `bank_links` section from `supabase/setup/life.sql` (or re-run the full file if this is a fresh setup).
 
 ### 2. Install Supabase CLI (one time)
 

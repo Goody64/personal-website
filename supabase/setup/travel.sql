@@ -143,4 +143,4 @@ BEGIN
 END $$;
 
 -- Done. The deploy workflow injects SUPABASE_URL + SUPABASE_ANON_KEY into
--- travel/js/travel-config.js (same secrets as Life ERP). No extra secrets needed.
+-- the travel app (same secrets as Life ERP). No extra secrets needed.

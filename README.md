@@ -1,23 +1,37 @@
-# Jacob's Personal Website
+# jacobgoodman.me
 
-This is my personal website. It serves as a simple, responsive portfolio built with HTML, CSS, and a bit of JavaScript. It includes an about section, project highlights, and a contact form.
+Separate apps in one repo. Each can run alone on its own domain.
 
-## Features
+| App | Folder | Address |
+|---|---|---|
+| Portfolio | `apps/portfolio` | `/` |
+| Travel blog | `apps/travel` | `/travel/` |
+| Life log | `apps/life` | `/lifelog/` |
 
-- Dark mode toggle with CSS variables
-- Project grid with interactive expansion and embedded previews
-- Clean, semantic HTML and custom styles without any frameworks
-- Simple form with accessible markup
+`shared/assets` holds the icons every app uses. `apps.json` sets each app's
+current path and future domain. `supabase/` holds the database setup and edge
+functions.
 
-## How to Use
+## Run it locally
 
-Clone the repo and open `index.html` in your browser.
+Needs Node 22+. The test database also needs Docker and the Supabase CLI.
 
-   ```bash
-   git clone https://github.com/Goody64/personal-website.git
-   ```
+```bash
+npm install
+npm run db        # optional: local test database with sample data
+npm run dev       # http://localhost:4173/
+```
 
-## Contact
+Local runs never use the hosted database. The test sign-in is in
+`supabase/local/1-user.sql`.
 
-Use the contact form on the site or reach out via one of the links at the bottom of the page.
+## Test
 
+```bash
+npm test          # pages, links and saving, together and per app
+npm run test:db   # sign-in and sync, needs npm run db
+```
+
+## Deploy
+
+Pushing to `main` builds the site and publishes `dist/site`.

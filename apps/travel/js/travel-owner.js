@@ -1,5 +1,5 @@
 // Owner lock for the Travel editor (the UX gate; the database RLS is the real
-// security boundary — see SUPABASE_TRAVEL_SETUP.sql).
+// security boundary — see supabase/setup/travel.sql).
 //
 // Set ONE of these to identify you, so only you can use the editor:
 //   - TRAVEL_OWNER_EMAIL: the email you sign in with (easiest)
