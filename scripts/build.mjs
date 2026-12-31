@@ -4,7 +4,8 @@
 //
 // --offline     ignore Supabase settings, so the build cannot reach any database
 // --local       only accept a Supabase URL on this machine
-// --production  fail if the Supabase settings are missing
+// --production  fail if the Supabase settings are missing, and leave out apps
+//               marked "published": false in apps.json along with links to them
 import { cp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -52,7 +53,7 @@ async function listFiles(dir) {
     .map((e) => path.relative(dir, path.join(e.parentPath, e.name)));
 }
 
-async function buildApp({ app, out, links, version, supabase, env }) {
+async function buildApp({ app, out, links, hidden, version, supabase, env }) {
   const src = path.join(ROOT, 'apps', app);
   await cp(path.join(ROOT, 'shared/assets'), path.join(out, 'assets'), { recursive: true });
   for (const file of await listFiles(src)) {
@@ -66,6 +67,9 @@ async function buildApp({ app, out, links, version, supabase, env }) {
     }
     let text = (await readFile(path.join(src, file), 'utf8'))
       .replaceAll('__BUILD__', version)
+      .replace(/[ \t]*<a href="\{\{([A-Z]+)_URL\}\}"[^>]*>.*?<\/a>\n?/gs, (match, name) =>
+        hidden.includes(name.toLowerCase()) ? '' : match,
+      )
       .replace(/\{\{([A-Z]+)_URL\}\}/g, (match, name) => {
         const link = links[name.toLowerCase()];
         if (!link) throw new Error(`Unknown link ${match} in apps/${app}/${file}`);
@@ -83,12 +87,15 @@ async function buildApp({ app, out, links, version, supabase, env }) {
 export async function build({ mode, env = process.env } = {}) {
   const supabase = readSupabase(env, mode);
   const version = env.GITHUB_SHA || String(Date.now());
-  const apps = JSON.parse(await readFile(path.join(ROOT, 'apps.json'), 'utf8'));
+  const all = Object.entries(JSON.parse(await readFile(path.join(ROOT, 'apps.json'), 'utf8')));
+  const isHidden = ([, a]) => mode === 'production' && a.published === false;
+  const hidden = all.filter(isHidden).map(([name]) => name);
+  const apps = Object.fromEntries(all.filter((entry) => !isHidden(entry)));
   const dist = path.join(ROOT, process.env.DIST_DIR || 'dist');
   const linksBy = (key) => Object.fromEntries(Object.entries(apps).map(([name, a]) => [name, a[key]]));
   await rm(dist, { recursive: true, force: true });
   for (const [app, { path: mount }] of Object.entries(apps)) {
-    const shared = { app, version, supabase, env };
+    const shared = { app, hidden, version, supabase, env };
     await buildApp({ ...shared, out: path.join(dist, 'site', mount), links: linksBy('path') });
     await buildApp({ ...shared, out: path.join(dist, 'apps', app), links: linksBy('domain') });
   }

@@ -80,3 +80,21 @@ test('a failed cloud save says so', async ({ page, baseURL }) => {
   expect(await settled(page)).toBe(false);
   await expect(page.getByText('Not saved to the cloud')).toBeVisible();
 });
+
+test('sign-in lasts across visits, and signing out ends it', async ({ page, baseURL }) => {
+  await page.goto(`${baseURL}/lifelog/`);
+  await page.locator('#loginEmail').fill('you@example.com');
+  await page.locator('#loginPassword').fill('wrong-password');
+  await page.locator('#primaryAuthBtn').click();
+  await expect(page.locator('#loginError')).toBeVisible();
+
+  await signIn(page, baseURL);
+  await page.goto(`${baseURL}/lifelog/`);
+  await page.waitForURL(/dashboard/);
+  await page.waitForFunction(() => typeof window.openLogModal === 'function');
+  await expect(page.locator('#userEmail')).toHaveText('you@example.com');
+
+  await page.evaluate(() => window.dataService.signOut());
+  await page.goto(`${baseURL}/lifelog/`);
+  await expect(page.locator('#supabaseLoginForm')).toBeVisible();
+});

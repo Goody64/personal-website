@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
-import { readdir, readFile } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
+import { readdir, readFile, rm } from 'node:fs/promises';
 import { readSupabase } from '../scripts/build.mjs';
 
 const live = { SUPABASE_URL: 'https://example.supabase.co', SUPABASE_ANON_KEY: 'k' };
@@ -19,5 +20,20 @@ test('only site files are published', async () => {
   expect(files.filter((f) => /\.(sql|md|toml|ts|json|mjs)$|MANIFEST/.test(f))).toEqual([]);
   for (const f of files.filter((f) => /\.(html|js|webmanifest)$/.test(f))) {
     expect(await readFile(`dist/${f}`, 'utf8'), f).not.toMatch(/\{\{[A-Z]+_URL\}\}|__BUILD__/);
+  }
+});
+
+test('unpublished apps are left out of the live site', async () => {
+  const DIST_DIR = 'test-results/production';
+  try {
+    execFileSync('node', ['scripts/build.mjs', '--production'], { env: { ...process.env, ...live, DIST_DIR } });
+    const files = await readdir(DIST_DIR, { recursive: true });
+    expect(files).toContain('site/lifelog/dashboard.html');
+    expect(files.filter((f) => /travel|money/.test(f))).toEqual([]);
+    const home = await readFile(`${DIST_DIR}/site/index.html`, 'utf8');
+    expect(home).not.toMatch(/travel/i);
+    expect(home).toContain('#education');
+  } finally {
+    await rm(DIST_DIR, { recursive: true, force: true });
   }
 });
