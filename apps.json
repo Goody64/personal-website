@@ -1,0 +1,5 @@
+{
+  "portfolio": { "path": "/", "domain": "https://jacobgoodman.me/" },
+  "travel": { "path": "/travel/", "domain": "https://travel.jacobgoodman.me/" },
+  "life": { "path": "/lifelog/", "domain": "https://life.jacobgoodman.me/" }
+}

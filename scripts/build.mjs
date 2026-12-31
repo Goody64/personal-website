@@ -1,0 +1,102 @@
+// Builds every app twice from the same source:
+//   dist/site         all apps combined under their paths (what is deployed today)
+//   dist/apps/<app>   each app alone, ready for its own domain
+//
+// --offline     ignore Supabase settings, so the build cannot reach any database
+// --local       only accept a Supabase URL on this machine
+// --production  fail if the Supabase settings are missing
+import { cp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const TEXT = new Set(['.html', '.js', '.webmanifest', '.txt']);
+const PUBLISHABLE = new Set([...TEXT, '.css', '.svg', '.png', '.jpg', '.ico']);
+// Written by the build, so any local copy in the source folders is ignored.
+const GENERATED = new Set(['admin-config.js', 'travel-config.js', 'travel-owner-config.js']);
+
+export function readSupabase(env, mode) {
+  if (mode === 'offline') return null;
+  const { SUPABASE_URL: url, SUPABASE_ANON_KEY: anonKey } = env;
+  if (!url || !anonKey) {
+    if (mode) throw new Error(`SUPABASE_URL and SUPABASE_ANON_KEY are required for --${mode}`);
+    return null;
+  }
+  if (mode === 'local' && !['127.0.0.1', 'localhost'].includes(new URL(url).hostname)) {
+    throw new Error('--local only accepts a Supabase URL on this machine');
+  }
+  return { url, anonKey };
+}
+
+function configFiles(app, supabase, env) {
+  const js = (value) => JSON.stringify(value);
+  const client = `const SUPABASE_CONFIG = ${js(supabase)};\n`;
+  if (app === 'life') {
+    return { 'js/admin-config.js': `${client}const SIGNUP_ACCESS_KEY = ${js(env.SIGNUP_ACCESS_KEY || '')};\n` };
+  }
+  if (app === 'travel') {
+    return {
+      'js/travel-config.js': client,
+      'js/travel-owner-config.js':
+        `window.TRAVEL_OWNER_EMAIL = ${js((env.TRAVEL_OWNER_EMAIL || '').toLowerCase())};\n` +
+        `window.TRAVEL_OWNER_ID = ${js(env.TRAVEL_OWNER_ID || '')};\n`,
+    };
+  }
+  return {};
+}
+
+async function listFiles(dir) {
+  const entries = await readdir(dir, { withFileTypes: true, recursive: true });
+  return entries
+    .filter((e) => e.isFile() && e.name !== '.DS_Store' && !GENERATED.has(e.name))
+    .map((e) => path.relative(dir, path.join(e.parentPath, e.name)));
+}
+
+async function buildApp({ app, out, links, version, supabase, env }) {
+  const src = path.join(ROOT, 'apps', app);
+  await cp(path.join(ROOT, 'shared/assets'), path.join(out, 'assets'), { recursive: true });
+  for (const file of await listFiles(src)) {
+    const ext = path.extname(file);
+    if (!PUBLISHABLE.has(ext)) throw new Error(`apps/${app}/${file} is not a publishable file type`);
+    const target = path.join(out, file);
+    await mkdir(path.dirname(target), { recursive: true });
+    if (!TEXT.has(ext)) {
+      await cp(path.join(src, file), target);
+      continue;
+    }
+    let text = (await readFile(path.join(src, file), 'utf8'))
+      .replaceAll('__BUILD__', version)
+      .replace(/\{\{([A-Z]+)_URL\}\}/g, (match, name) => {
+        const link = links[name.toLowerCase()];
+        if (!link) throw new Error(`Unknown link ${match} in apps/${app}/${file}`);
+        return link;
+      });
+    if (ext === '.html') text = text.replace(/(<script src="js\/[\w-]+\.js)"/g, `$1?v=${version}"`);
+    await writeFile(target, text);
+  }
+  for (const [file, text] of Object.entries(configFiles(app, supabase, env))) {
+    await writeFile(path.join(out, file), text);
+  }
+}
+
+export async function build({ mode, env = process.env } = {}) {
+  const supabase = readSupabase(env, mode);
+  const version = env.GITHUB_SHA || String(Date.now());
+  const apps = JSON.parse(await readFile(path.join(ROOT, 'apps.json'), 'utf8'));
+  const dist = path.join(ROOT, 'dist');
+  const linksBy = (key) => Object.fromEntries(Object.entries(apps).map(([name, a]) => [name, a[key]]));
+  await rm(dist, { recursive: true, force: true });
+  for (const [app, { path: mount }] of Object.entries(apps)) {
+    const shared = { app, version, supabase, env };
+    await buildApp({ ...shared, out: path.join(dist, 'site', mount), links: linksBy('path') });
+    await buildApp({ ...shared, out: path.join(dist, 'apps', app), links: linksBy('domain') });
+  }
+  await cp(path.join(ROOT, 'CNAME'), path.join(dist, 'site/CNAME'));
+  return { apps: Object.keys(apps), supabase: !!supabase };
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const mode = ['offline', 'local', 'production'].find((m) => process.argv.includes(`--${m}`));
+  const result = await build({ mode });
+  console.log(`Built ${result.apps.join(', ')} (Supabase ${result.supabase ? 'configured' : 'off'})`);
+}

@@ -2,8 +2,8 @@
   "name": "Jacob's Travels",
   "short_name": "Travels",
   "description": "Hikes and places — a travel log by Jacob Goodman.",
-  "start_url": "/travel/",
-  "scope": "/travel/",
+  "start_url": "./",
+  "scope": "./",
   "display": "standalone",
   "orientation": "any",
   "background_color": "#0f172a",
@@ -11,19 +11,19 @@
   "categories": ["travel", "lifestyle"],
   "icons": [
     {
-      "src": "../assets/icon-192.png",
+      "src": "assets/icon-192.png",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "../assets/icon-512.png",
+      "src": "assets/icon-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "../assets/icon-512.png",
+      "src": "assets/icon-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"

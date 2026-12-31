@@ -1,5 +1,5 @@
 supabase/.temp/
-lifelog/js/admin-config.js
+apps/life/js/admin-config.js
 node_modules/
 dist/
 test-results/
