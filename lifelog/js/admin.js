@@ -206,38 +206,6 @@ const saveData = async (domain, data) => {
 };
 
 // ========================================
-// Authentication
-// ========================================
-const getAuthConfig = () => typeof AUTH_CONFIG !== 'undefined' ? AUTH_CONFIG : null;
-
-const createSession = () => {
-  const config = getAuthConfig();
-  if (!config) return false;
-  const session = { authenticated: true, createdAt: Date.now(), expiresAt: Date.now() + config.sessionDuration };
-  saveToStorage(config.sessionKey, session);
-  return session;
-};
-
-const checkSession = () => {
-  const config = getAuthConfig();
-  if (!config) return false;
-  const session = getFromStorage(config.sessionKey);
-  if (!session || Date.now() > session.expiresAt) { clearSession(); return false; }
-  return session.authenticated;
-};
-
-const clearSession = () => {
-  const config = getAuthConfig();
-  if (config) localStorage.removeItem(config.sessionKey);
-};
-
-const authenticate = (u, p) => {
-  const config = getAuthConfig();
-  if (config && u === config.username && p === config.password) { createSession(); return true; }
-  return false;
-};
-
-// ========================================
 // Login Page (Supabase-only when configured)
 // ========================================
 if (document.getElementById('loginForm')) {
@@ -684,7 +652,6 @@ if (document.getElementById('mainContent')) {
     try {
       Object.keys(sessionStorage).filter(k => k.startsWith('lifeErp_dashboardCache_')).forEach(k => sessionStorage.removeItem(k));
     } catch (_) {}
-    try { clearSession(); } catch (_) {}
     window.location.href = 'index.html?logout=1';
   };
   document.getElementById('logoutBtn')?.addEventListener('click', handleLogout);
