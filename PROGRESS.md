@@ -42,7 +42,8 @@ Where the rebuild stands, so a new session can pick it up.
 - [x] Saving during a refresh, or after opening settings, never erases entries from
       another device. Changes to existing habits, tasks, goals, chores and finance can
       still be undone by a refresh elsewhere, as before; those are not in v2.
-- [x] Signing out retries unsaved changes and asks before dropping any
+- [x] Signing out retries unsaved changes and asks before dropping any that
+      failed to save from this version on
 - [x] Portfolio email, phone and logo links work; every link has a name
 - [x] Builds use no database unless told to, and never clear a folder they did not make
 - [x] Limits on size, complexity, raw HTML and ignored database errors for new code

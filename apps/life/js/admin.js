@@ -196,8 +196,7 @@ const saveToStorage = (key, data) => {
   catch { return false; }
 };
 // Data service: uses Supabase when signed in, localStorage otherwise
-// The 2 leaves behind copies made by older versions, which can lack recent changes.
-const PAGE_CACHE_PREFIX = 'lifeErp_dashboardCache_2_';
+const PAGE_CACHE_PREFIX = 'lifeErp_dashboardCache_';
 const saveCount = {}; // per domain, so a refresh can tell that something was saved meanwhile
 /** Keeps the copy used for quick refreshes current, so deleted entries cannot come back from it. */
 const updatePageCache = (domain, data) => {

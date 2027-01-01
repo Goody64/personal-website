@@ -300,7 +300,7 @@ test('signing out asks before deleting entries logged while signed out', async (
   expect(await page.evaluate(() => localStorage.getItem('lifeErp_lifeLog'))).toContain('movie');
 });
 
-test('an entry only the browser has reaches the cloud before signing out', async ({ page, baseURL }) => {
+test('an entry only the browser has reaches the cloud after a refresh', async ({ page, baseURL }) => {
   await signIn(page, baseURL);
   // What an older version left after a failed save: no note that it is unsaved.
   await page.evaluate(() => {
@@ -310,10 +310,10 @@ test('an entry only the browser has reaches the cloud before signing out', async
     const entry = { type: 'movie', date: '2026-01-02', createdAt: 1, data: { title: 'x' } };
     localStorage.setItem(key, JSON.stringify([...log, { id: 'only-here', ...entry }]));
     dataService._markUnsaved('lifeLog', false);
-    sessionStorage.clear();
   });
   await page.reload();
   await ready(page);
+  await refreshed(page);
   await page.evaluate(() => document.getElementById('logoutBtn').click());
   await page.waitForURL(/logout=1/);
   await signIn(page, baseURL);
@@ -333,12 +333,12 @@ test('signing out does not ask about signed-out entries the account already has'
   expect(asked).toEqual([]);
 });
 
-test('signing out keeps a change made on another device', async ({ page, baseURL }) => {
+test('signing out keeps changes and deletions made on another device', async ({ page, baseURL }) => {
   await signIn(page, baseURL);
   const habit = { id: `h-${Date.now()}`, name: 'Read', createdAt: 1, completions: [] };
   await page.evaluate(async (old) => {
     const { dataService } = window;
-    await dataService.save('habits', [old]);
+    await dataService.save('habits', [old, { ...old, id: 'deleted-on-phone' }]);
     const user_id = (await dataService.getSession()).user.id;
     const ticked = [{ ...old, completions: ['2026-01-02'] }];
     const row = { user_id, domain: 'habits', data: ticked, updated_at: new Date().toISOString() };
@@ -352,5 +352,23 @@ test('signing out keeps a change made on another device', async ({ page, baseURL
   await page.waitForURL(/logout=1/);
   await signIn(page, baseURL);
   const habits = await page.evaluate(() => window.dataService.getCloudOnly('habits'));
-  expect(habits.find((h) => h.id === habit.id).completions).toEqual(['2026-01-02']);
+  expect(habits).toEqual([{ ...habit, completions: ['2026-01-02'] }]);
+});
+
+test('signing out after the session expired asks before deleting unsaved changes', async ({ page, baseURL }) => {
+  await signIn(page, baseURL);
+  await page.route('**/rest/v1/user_data*', (r) => (r.request().method() === 'POST' ? r.abort() : r.continue()));
+  await logMovie(page, 'Not saved');
+  expect(await settled(page)).toBe(false);
+  await page.evaluate(() => {
+    for (const key of Object.keys(localStorage)) if (key.startsWith('sb-')) localStorage.removeItem(key);
+  });
+  await page.reload();
+  await ready(page);
+  const asked = page.waitForEvent('dialog', { timeout: 8000 });
+  asked.then((d) => d.dismiss()).catch(() => {});
+  await page.evaluate(() => document.getElementById('logoutBtn').click());
+  expect((await asked).message()).toMatch(/only on this device/);
+  const kept = await page.evaluate(() => JSON.stringify({ ...localStorage }));
+  expect(kept).toContain('Not saved');
 });

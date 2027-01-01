@@ -132,18 +132,26 @@ const dataService = {
     setLocal(UNSAVED_PREFIX + this._userId, unsaved ? [...rest, domain] : rest);
   },
 
-  /** Whether entries logged while signed out are missing from this account. Signing out deletes them. */
-  _hasSignedOutData() {
-    return DATA_DOMAINS.some((domain) => {
+  /** Whether signing out would delete entries logged while signed out, or another account's unsaved changes. */
+  _hasOtherData() {
+    return this._hasOtherUnsaved() || DATA_DOMAINS.some((domain) => {
       const account = this._userId ? getLocal(this._key(domain)) : null;
       const both = mergeDomain(domain, getLocal(DATA_KEYS[domain]), account);
       return countDomainRecords(domain, both) > countDomainRecords(domain, account);
     });
   },
 
+  /** Whether an account that is not signed in, such as one whose session expired, has unsaved changes here. */
+  _hasOtherUnsaved() {
+    const own = UNSAVED_PREFIX + this._userId;
+    return Object.keys(localStorage).some(
+      (key) => key.startsWith(UNSAVED_PREFIX) && key !== own && getLocal(key)?.length,
+    );
+  },
+
   /** Waits for saves in progress and retries failed ones. Resolves to false if signing out would lose anything. */
   async saveUnsaved() {
-    if (!this._useCloud || !this._supabase) return !this._hasSignedOutData();
+    if (!this._useCloud || !this._supabase) return !this._hasOtherData();
     await Promise.all(Object.values(this._saveQueue));
     for (const domain of this._unsaved()) {
       const pending = this._notInCloud[domain];
@@ -156,7 +164,7 @@ const dataService = {
         await this.save(domain, mergeDomain(domain, pending, stored));
       }
     }
-    return (await Promise.all(Object.values(this._saveQueue))).every(Boolean) && !this._hasSignedOutData();
+    return (await Promise.all(Object.values(this._saveQueue))).every(Boolean) && !this._hasOtherData();
   },
 
   /** Why the cloud cannot be reached, or '' if it can. Loads no data, so later saves are unaffected. */
@@ -336,11 +344,6 @@ const dataService = {
       ? mergeDomain(domain, local, cloud)
       : cloud ?? local ?? getDefault(domain);
     setLocal(this._key(domain), result);
-    // Something here never reached the cloud, so signing out must save it first. Only whole
-    // records count: an older copy of one may have been changed on another device since.
-    if (countDomainRecords(domain, result) > countDomainRecords(domain, cloud)) {
-      this._markUnsaved(domain, true);
-    }
     return result;
   },
 
