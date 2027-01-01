@@ -31,15 +31,21 @@ Where the rebuild stands, so a new session can pick it up.
 
 - [x] Sign-in tested, including staying signed in across this update
 - [x] Publishing waits for the checks to pass
+- [x] Deleted life log entries no longer come back after a refresh
+- [x] Signing out retries unsaved changes and asks before dropping any
+- [x] Portfolio email, phone and logo links work; every link has a name
+- [x] Builds use no database unless told to, and never clear a folder they did not make
 
 ## Next, in order
 
-1. Rebuild the life log around the calendar and library: real tables, a new
+1. Protect `main` on GitHub: pull requests only, with both checks passing. Then
+   try one nightly cloud task that opens a draft pull request.
+2. Rebuild the life log around the calendar and library: real tables, a new
    sign-in, TypeScript and smaller files. Use a pull request per change from here.
-2. Choose the host, test it, move the domain, make the repo private, and give
+3. Choose the host, test it, move the domain, make the repo private, and give
    each app its own address.
-3. Redesign the portfolio and travel.
-4. Design the money app.
+4. Redesign the portfolio and travel.
+5. Design the money app.
 
 ## Ideas, not decided
 
@@ -55,4 +61,7 @@ Where the rebuild stands, so a new session can pick it up.
   and finance settings. Do not use it for migration.
 - When two devices edit at once, saves keep everything, so an entry deleted on
   one can come back. Real tables fix this.
+- Carry into the life log rebuild: escape record ids as well as text, label the
+  sign-in fields, close dialogs with Escape, host third-party scripts ourselves,
+  and test every order of save, sync and delete.
 - Pushing to `main` deploys.
