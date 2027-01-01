@@ -17,8 +17,9 @@ Where the rebuild stands, so a new session can pick it up.
 - The database stays Postgres.
 - Travel stays off the live site until it is redesigned (`"published": false` in
   `apps.json`). It still runs locally.
-- Life log v2 is built beside the current app, then switched over once, with a
-  rehearsed way back.
+- Life log v2 is an addition at its own address. The current app stays in place until
+  one switch, with a rehearsed way back. Jacob takes part in that switch, from home,
+  once v2 is finished.
 - Sign-in moves to Google with life log v2. Turn off new sign-ups first.
 - The money app is designed fresh. The old finance code is optional reference.
 - Local runs and tests never use the hosted database.

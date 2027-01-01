@@ -123,3 +123,6 @@ One pull request each, tested on the local database:
 4. Library and search
 5. Export, rollback and the full rehearsal
 6. Trial, then the switch, each with approval at that point
+
+v2 gets its own address and never replaces or changes the current app before the
+switch. The switch waits until v2 is finished and Jacob is home to take part in it.
