@@ -63,7 +63,7 @@ The deploy workflow injects config from GitHub Secrets. Add these in your repo:
 
 **Warning:** If you use the `service_role` key by mistake, you'll get "Forbidden use of secret API key in browser". In Supabase → Project Settings → API, use the key labeled **anon** / **public**.
 
-The deploy workflow will add `SUPABASE_CONFIG` to the generated `admin-config.js` when both secrets exist. If either is missing, cloud sync is disabled (localStorage only).
+The build writes `SUPABASE_CONFIG` into `admin-config.js` from both secrets. If either is missing, the deploy fails. Local runs use the local test database, or none.
 
 ## 5. Disable email confirmation (required)
 
