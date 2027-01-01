@@ -460,7 +460,8 @@ async function initEditor() {
     });
     list.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
       if (!confirm('Delete this entry? This cannot be undone.')) return;
-      await TravelApp.deletePost(b.dataset.del);
+      const { error } = await TravelApp.deletePost(b.dataset.del);
+      if (error) alert('Could not delete: ' + error.message);
       await refreshList();
     });
   }

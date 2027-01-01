@@ -1,6 +1,8 @@
 supabase/.temp/
 supabase/.branches/
 apps/life/js/admin-config.js
+apps/travel/js/travel-config.js
+apps/travel/js/travel-owner-config.js
 node_modules/
 dist/
 dist-db/

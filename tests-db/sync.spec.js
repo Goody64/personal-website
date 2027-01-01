@@ -98,3 +98,46 @@ test('sign-in lasts across visits, and signing out ends it', async ({ page, base
   await page.goto(`${baseURL}/lifelog/`);
   await expect(page.locator('#supabaseLoginForm')).toBeVisible();
 });
+
+test('a deleted entry stays deleted when signed in', async ({ page, baseURL }) => {
+  page.on('dialog', (d) => d.accept());
+  const title = `Deleted ${Date.now()}`;
+  await signIn(page, baseURL);
+  await logMovie(page, title);
+  expect(await settled(page)).toBe(true);
+  await page.reload();
+  await page.waitForFunction(() => typeof window.openLogModal === 'function');
+  await page.waitForTimeout(1500); // the page refreshes its data in the background
+  await page.evaluate(async (t) => {
+    const log = await window.dataService.getCloudOnly('lifeLog');
+    window.deleteEntry(log.find((e) => e.data.title === t).id);
+  }, title);
+  expect(await settled(page)).toBe(true);
+  await page.reload();
+  await page.waitForFunction(() => typeof window.openLogModal === 'function');
+  await page.waitForTimeout(1500);
+  await settled(page);
+  expect(titles(await cloudLog(page))).not.toContain(title);
+});
+
+test('signing out never silently drops an unsaved entry', async ({ page, baseURL }) => {
+  const title = `Kept ${Date.now()}`;
+  let failing = true;
+  await page.route('**/rest/v1/user_data*', (route) =>
+    failing && route.request().method() === 'POST' ? route.abort() : route.continue(),
+  );
+  await signIn(page, baseURL);
+  await logMovie(page, title);
+  expect(await settled(page)).toBe(false);
+
+  const asked = page.waitForEvent('dialog').then((d) => d.dismiss().then(() => d.message()));
+  await page.evaluate(() => document.getElementById('logoutBtn').click());
+  expect(await asked).toMatch(/only on this device/);
+  expect(page.url()).toContain('dashboard');
+
+  failing = false;
+  await page.evaluate(() => document.getElementById('logoutBtn').click());
+  await page.waitForURL(/logout=1/);
+  await signIn(page, baseURL);
+  expect(titles(await cloudLog(page))).toContain(title);
+});

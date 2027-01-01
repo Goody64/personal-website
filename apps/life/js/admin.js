@@ -196,7 +196,27 @@ const saveToStorage = (key, data) => {
   catch { return false; }
 };
 // Data service: uses Supabase when signed in, localStorage otherwise
+const PAGE_CACHE_PREFIX = 'lifeErp_dashboardCache_';
+let savedThisVisit = false;
+/** Keeps the copy used for quick refreshes current, so deleted entries cannot come back from it. */
+const updatePageCache = (domain, data) => {
+  savedThisVisit = true;
+  for (const key of Object.keys(sessionStorage).filter(k => k.startsWith(PAGE_CACHE_PREFIX))) {
+    try {
+      const cached = JSON.parse(sessionStorage.getItem(key));
+      if (cached) sessionStorage.setItem(key, JSON.stringify({ ...cached, [domain]: data }));
+    } catch {
+      sessionStorage.removeItem(key);
+    }
+  }
+};
+/** False if something could not be saved to the cloud and the user chose to stay signed in. */
+const readyToSignOut = async () =>
+  (await window.dataService?.saveUnsaved?.()) !== false ||
+  confirm('Some changes are only on this device and could not be saved to the cloud. Signing out deletes them. Sign out anyway?');
+
 const saveData = async (domain, data) => {
+  updatePageCache(domain, data);
   if (window.dataService?.save) await window.dataService.save(domain, data);
   else saveToStorage(STORAGE_KEYS[domain] || 'lifeErp_' + domain, data);
 };
@@ -650,6 +670,7 @@ if (document.getElementById('mainContent')) {
   
   // Logout - sign out of Supabase and clear local cache so next user doesn't see old data (always redirect even if signOut fails)
   const handleLogout = async () => {
+    if (!(await readyToSignOut())) return;
     try {
       await (window.dataService?.signOut?.() ?? Promise.resolve());
     } catch (_) {}
@@ -3960,7 +3981,8 @@ if (document.getElementById('mainContent')) {
   try {
     if (hadCache && window.dataService?.loadAll) {
       window.dataService.loadAll().then(fresh => {
-        if (fresh) {
+        // After a save, the fresh copy may be older than what is on screen.
+        if (fresh && !savedThisVisit) {
           const current = { tasks, goals, habits, chores, finance, journal, lifeLog };
           const merged = window.dataService.mergeAllPayloads
             ? window.dataService.mergeAllPayloads(current, fresh)
@@ -4128,6 +4150,7 @@ if (document.getElementById('mainContent')) {
           </div>
         `;
         cloudEl.querySelector('#cloudSignOut')?.addEventListener('click', async () => {
+          if (!(await readyToSignOut())) return;
           await window.dataService.signOut();
           try { Object.keys(sessionStorage).filter(k => k.startsWith('lifeErp_dashboardCache_')).forEach(k => sessionStorage.removeItem(k)); } catch (_) {}
           window.location.reload();

@@ -15,6 +15,8 @@ const DATA_KEYS = {
   lifeLog: STORAGE_PREFIX + 'lifeLog'
 };
 
+const UNSAVED_PREFIX = STORAGE_PREFIX + 'unsaved__';
+
 function getDefault(domain) {
   if (domain === 'finance') return { transactions: [], accounts: [] };
   return [];
@@ -119,6 +121,23 @@ const dataService = {
   _seenAt: {},
   _saveQueue: {},
 
+  // Domains with changes that never reached the cloud. Stored, so a refresh remembers them.
+  _unsaved() {
+    return getLocal(UNSAVED_PREFIX + this._userId) || [];
+  },
+  _markUnsaved(domain, unsaved) {
+    const rest = this._unsaved().filter((d) => d !== domain);
+    setLocal(UNSAVED_PREFIX + this._userId, unsaved ? [...rest, domain] : rest);
+  },
+
+  /** Waits for saves in progress and retries failed ones. Resolves to false if any still fail. */
+  async saveUnsaved() {
+    if (!this._useCloud || !this._supabase) return true;
+    await Promise.all(Object.values(this._saveQueue));
+    for (const domain of this._unsaved()) await this.save(domain, getLocal(this._key(domain)));
+    return !this._unsaved().length;
+  },
+
   // Local cache key. When signed in, namespace by user id so different accounts
   // (or anonymous use) never share a cache — prevents data bleeding across accounts.
   _key(domain) {
@@ -211,7 +230,7 @@ const dataService = {
   },
   clearLocalCache() {
     // Clear base keys AND every per-user namespaced key (lifeErp_<domain>__<uid>).
-    const prefixes = DATA_DOMAINS.map(d => DATA_KEYS[d] || STORAGE_PREFIX + d);
+    const prefixes = [...DATA_DOMAINS.map(d => DATA_KEYS[d] || STORAGE_PREFIX + d), STORAGE_PREFIX + 'unsaved'];
     try {
       for (let i = localStorage.length - 1; i >= 0; i--) {
         const k = localStorage.key(i);
@@ -282,9 +301,13 @@ const dataService = {
     const snapshot = JSON.parse(JSON.stringify(data));
     setLocal(this._key(domain), snapshot); // cache locally (namespaced per user when signed in)
     if (!this._useCloud || !this._supabase) return Promise.resolve(true);
+    this._markUnsaved(domain, true);
     // One at a time per domain, so an older save can never land after a newer one.
     const run = (this._saveQueue[domain] || Promise.resolve()).then(() => this._saveToCloud(domain, snapshot));
     this._saveQueue[domain] = run;
+    run.then((ok) => {
+      if (ok && this._saveQueue[domain] === run) this._markUnsaved(domain, false);
+    });
     return run;
   },
 
