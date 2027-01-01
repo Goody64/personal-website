@@ -1,10 +1,14 @@
-# Life log rebuild
+# Life log v2
 
 A fast, private log of what you did each day. Two screens: a calendar to log and
 look back, and a library that groups entries by show, game, book and so on.
 
-Left out: tasks, goals, habits, chores, journal, finance and the dashboard. Their
-saved data stays where it is.
+Left out: tasks, goals, habits, chores, journal, finance, the dashboard, and health
+charts and goals. The old app keeps those. Purchases and meals no longer create a
+finance transaction; their amounts stay on the entry for the money app.
+
+Built beside the current app with its own code, address and table, then one switch
+covers screens, data and sign-in.
 
 ## Approach
 
@@ -12,7 +16,7 @@ saved data stays where it is.
 | --- | --- |
 | A table per activity | Strictest, but a new activity needs a database change |
 | One JSON value per section (today) | Flexible, but every save rewrites everything and two devices can undo each other |
-| **One `entries` table plus a list of activity types** | Shared columns are strict, details stay flexible, and a new activity is just a row |
+| **One `entries` table with a flexible field** | Shared columns are strict, details stay flexible |
 
 ## Data
 
@@ -20,74 +24,100 @@ saved data stays where it is.
 
 | Column | Notes |
 | --- | --- |
-| `id` | Made in the browser, so retrying a save cannot create a copy |
-| `user_id`, `type` | `type` must exist in `activity_types` |
+| `id` | Made in the browser, so retrying a new entry cannot create a copy |
+| `user_id`, `type` | The owner, and the activity |
 | `date`, `start_time` | The local calendar day, no time zone. Time is optional |
-| `title` | The main name: show, game, course, item. Never blank |
+| `title` | The main name. Never blank |
 | `notes` | Text |
 | `details` | JSON object for the rest: season, episode, score, amount |
 | `created_at`, `updated_at`, `deleted_at` | Deleting only marks the row, so it can be undone |
-| `old_id` | The id from the old app. Unique per user, so importing twice adds nothing |
+| `old_id` | The id from the old app. Unique per user |
 
-`activity_types`, one row per user and activity: name, color, order, which old
-field became `title`, what the library groups by, and the list of detail fields
-(name, kind, choices, required). Forms are built from it. Types are archived, not
-deleted.
-
-- Both tables allow only the signed-in owner, enforced by the database.
-- Indexes cover date, and type with date.
-- The app checks `details` against the type's fields before saving.
-- Library totals are counted in the database. Lists are loaded in pages, because
-  the database returns at most 1,000 rows per request.
-- No separate table for shows or games. Names are grouped ignoring case and spaces.
-  Add one when a show needs its own rating or cover.
-
-Tried on the local made-up data: every entry copied and matched its original, a
-month loaded in under 1 ms of database time, and another account saw no rows.
-
-## Moving the data
-
-1. Back up, then create the new tables beside the old ones.
-2. Copy every account's entries. Old rows are only read.
-3. Rebuild each old entry from its new row and compare. Any difference stops the move.
-4. Rehearse on the local database with made-up data, then with the exported backup.
-5. At the switch: make the old app read-only, copy once more, compare, open the new app.
-
-Until the switch the old app works as it does now. After it, going back would mean
-copying newer entries back, so the old app stays read-only as a reference.
+- The 16 activities and their fields are defined once, in TypeScript. Forms, checks
+  and the library all read that list. Creating activities inside the app can come later.
+- Each activity defines its title with a fallback, what the library groups by, and its
+  card totals. A meal is titled by what was eaten, then the restaurant, then the meal.
+  Sports group by sport; work by category and project. Names ignore case and spaces.
+- Choices are suggestions. An old value outside the list stays valid.
+- Only the signed-in owner can read, add or change rows. Nobody can delete one.
+  Signed-out visitors get no access. Database views follow the same rule. Tested as
+  the owner, another user and a visitor.
+- Lists load in pages, because the database returns at most 1,000 rows per request.
+- An edit saves only if the entry has not changed since it was loaded. Otherwise both
+  versions are shown.
 
 ## App
 
-- React, TypeScript and Vite in a new folder, `apps/log`. `apps/life` stays until the switch.
-- Calendar: month and day. Tap a day, pick an activity, save. Recent names are
-  suggested, and several episodes can be logged at once.
-- Library: pick an activity, search, open a show to see its history.
-- A failed save keeps the entry on screen as "not saved", with a retry. It is also
-  kept in the browser until it is saved.
-- It opens without a connection but needs one to load and save. The old app could
-  save offline; add that back only if it is missed.
-- Export everything as JSON or CSV at any time.
+React, TypeScript and Vite in `apps/log`.
+
+- Opens on today. Picking a recent show fills in the season and next episode. A range
+  of episodes saves one row each, all or none. After saving, it stays on the day.
+- Tested targets on a phone: six episodes of a recent show in 6 taps, anything else in
+  5 plus typing.
+- Any field can be edited, including the date. Delete has an undo.
+- The calendar keeps today's counts per day and episode grouping. The library keeps
+  today's totals and last date for each activity.
+- One search covers every activity, including notes and places, and works on a phone.
+- New entries can always be added. Without a connection they wait in the browser,
+  marked "not saved", and send themselves later. Changing a saved entry needs a connection.
+- Recent months and names are kept on the device and shown first, then refreshed.
+- Export everything as JSON.
+
+Interface work starts after a visual direction is picked.
 
 ## Sign-in
 
-The same accounts and passwords, so data stays with its owner. New page with proper
-labels, password reset and clear errors. New sign-ups are turned off.
+Google through Supabase. It attaches to an existing account when the email matches;
+if it differs, that account is linked by hand while signed in with its password.
+
+1. Turn off new sign-ups before Google is enabled. Anyone can register an unverified
+   address today, and a later Google sign-in would join that account.
+2. List the existing accounts as keep or unknown. Delete none.
+3. Add Google. Passwords keep working, because the old app needs them for a rollback.
+4. After the rollback window, and once every kept account has used Google: turn
+   passwords off, sign everyone out, and check that a password no longer works.
+
+If Google access is lost, turn passwords back on from the Supabase dashboard, which
+must not depend on the same Google account. Travel needs Google sign-in before it is
+published again.
+
+## Switch
+
+1. Rehearse everything below, and the rollback, on the local database. Use made-up
+   data that includes blank times, unusual titles, old formats and edited entries, then
+   the exported backup, in a browser that still holds old data.
+2. Trial v2 on a copy of the real data, with a banner saying entries are not kept. The
+   old app stays the real one.
+3. Open the old app on every device and check that nothing is unsaved.
+4. Dump the old table and test restoring it.
+5. Lock the old life log in the database, so a tab left open cannot save to it. The
+   other old sections keep working. Reading and export still work.
+6. Set the trial table aside and copy into an empty one. Entries with a bad date or
+   unknown activity are listed for a decision, never dropped or guessed.
+7. Compare both ways: every old entry matches, and there are no extras. If anything
+   differs, unlock the old app and stop.
+8. Open v2. Offer any entries made only in the trial.
+
+## Rollback
+
+For 30 days, one script writes the old entries plus every v2 change to a separate
+section, and a prepared build of the old app reads that section with fresh browser
+storage, so old copies cannot bring deleted entries back. Activities the old app does
+not know become notes. The original data is never overwritten and is kept afterwards.
 
 ## Moving to another host
 
-The tables are plain Postgres, kept as migration files in this repo. Only the owner
+The table is plain Postgres, kept as migration files in this repo. Only the owner
 check and sign-in depend on Supabase, which can itself be run at home. One module
-makes all database calls, so changing provider touches one place.
+makes all database calls.
 
 ## Build order
 
 One pull request each, tested on the local database:
 
-1. Tables, rules, import and the comparison
+1. Table, rules, import and comparison
 2. App shell and sign-in
 3. Calendar and logging
-4. Library
-5. Export, then a rehearsal with the real backup on this computer
-6. Switch over, with approval at that point
-
-Interface work starts after a visual direction is picked.
+4. Library and search
+5. Export, rollback and the full rehearsal
+6. Trial, then the switch, each with approval at that point

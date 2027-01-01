@@ -17,7 +17,9 @@ Where the rebuild stands, so a new session can pick it up.
 - The database stays Postgres.
 - Travel stays off the live site until it is redesigned (`"published": false` in
   `apps.json`). It still runs locally.
-- Sign-in is redesigned with the life log rebuild, not before.
+- Life log v2 is built beside the current app, then switched over once, with a
+  rehearsed way back.
+- Sign-in moves to Google with life log v2. Turn off new sign-ups first.
 - The money app is designed fresh. The old finance code is optional reference.
 - Local runs and tests never use the hosted database.
 
@@ -39,11 +41,11 @@ Where the rebuild stands, so a new session can pick it up.
 - [x] Builds use no database unless told to, and never clear a folder they did not make
 - [x] Limits on size, complexity, raw HTML and ignored database errors for new code
 - [x] Claude must ask before putting code on `main`, and runs the checks before finishing
-- [x] Life log design written: `docs/life-log-design.md`
+- [x] Life log v2 designed and checked by three reviewers: `docs/life-log-design.md`
 
 ## Next, in order
 
-1. Build the life log from `docs/life-log-design.md`, starting with the tables and
+1. Build life log v2 from `docs/life-log-design.md`, starting with the tables and
    import. Use a pull request per change from here.
 2. Pick a visual direction, then write `DESIGN.md` with shared colors, type and
    spacing, and a check for banned patterns. Needed before life log screens.
