@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test, expect } from '@playwright/test';
@@ -46,6 +46,27 @@ test('Claude can push other branches without asking', () => {
   ]) {
     expect(asks(command), command).toBe(false);
   }
+});
+
+test('a broken main check stops the command instead of letting it through', () => {
+  const settings = JSON.parse(readFileSync('.claude/settings.json', 'utf8'));
+  const [check] = settings.hooks.PreToolUse[0].hooks;
+  expect(check.onFailure).toBe('block');
+});
+
+test('Claude must ask before anything that cannot be undone, and cannot read secrets', () => {
+  const { permissions } = JSON.parse(readFileSync('.claude/settings.json', 'utf8'));
+  expect(permissions.ask).toEqual(
+    expect.arrayContaining([
+      'Bash(git reset --hard *)',
+      'Bash(git clean *)',
+      'Bash(supabase db push *)',
+      'mcp__*__apply_migration',
+      'mcp__*__execute_sql',
+      'mcp__*__buy_*',
+    ]),
+  );
+  expect(permissions.deny).toEqual(expect.arrayContaining(['Read(.env)', 'Read(admin-config.js)']));
 });
 
 const BAD = {

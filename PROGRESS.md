@@ -41,6 +41,8 @@ Where the rebuild stands, so a new session can pick it up.
 - [x] Builds use no database unless told to, and never clear a folder they did not make
 - [x] Limits on size, complexity, raw HTML and ignored database errors for new code
 - [x] Claude must ask before putting code on `main`, and runs the checks before finishing
+- [x] Claude must ask before anything that cannot be undone, even in auto mode, and
+      cannot open secret files
 - [x] Life log v2 designed and checked by three reviewers: `docs/life-log-design.md`
 
 ## Next, in order
@@ -50,8 +52,13 @@ Where the rebuild stands, so a new session can pick it up.
    a pull request per change from here.
 2. Pick a visual direction, then write `DESIGN.md` with shared colors, type and
    spacing, and a check for banned patterns. Needed before life log screens.
-3. Protect `main` on GitHub: pull requests only, with both checks passing. Then
-   try one nightly cloud task that opens a draft pull request.
+3. Let Claude work unattended, in this order:
+   - Protect `main` on GitHub: pull requests only, with both checks passing.
+   - Claude reviews every pull request first, in a fresh session. Text-only changes
+     can then merge alone; anything touching data, sign-in or money needs approval.
+   - Run one larger task in a cloud session, which has no access to this computer or
+     its secrets. Note each time it needed help, and fix that with a check.
+   - Then a nightly task that opens a draft pull request.
 4. Choose the host, test it, move the domain, make the repo private, and give
    each app its own address.
 5. Redesign the portfolio and travel.
