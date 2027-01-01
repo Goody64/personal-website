@@ -12,6 +12,9 @@ Where the rebuild stands, so a new session can pick it up.
 - Life log data moves from one JSON value per section to real tables: fixed
   columns for what every entry has, plus a flexible field for details that
   differ by activity. Copy into new tables; never overwrite the old rows.
+- New apps use TypeScript. Life log and money use React with Vite; portfolio and
+  travel use Astro. Each app switches when it is rebuilt; old code is not converted.
+- The database stays Postgres.
 - Travel stays off the live site until it is redesigned (`"published": false` in
   `apps.json`). It still runs locally.
 - Sign-in is redesigned with the life log rebuild, not before.
@@ -22,30 +25,34 @@ Where the rebuild stands, so a new session can pick it up.
 
 - [x] Split portfolio, travel and life log into `apps/`
 - [x] Build, local server and browser tests
-- [x] Deploy publishes only built files (takes effect on the next deploy)
+- [x] Deploy publishes only built files
 - [x] Local test database matching the hosted one, with made-up data at the same scale
 - [x] Life log saves combine with the cloud copy when another device changed it
       or loading failed, and say so when a save fails
 - [x] Saved and imported text is always escaped in the life log
 - [x] Lint, formatting, type checks and tests on every branch, plus `CLAUDE.md`
-
 - [x] Sign-in tested, including staying signed in across this update
 - [x] Publishing waits for the checks to pass
 - [x] Deleted life log entries no longer come back after a refresh
 - [x] Signing out retries unsaved changes and asks before dropping any
 - [x] Portfolio email, phone and logo links work; every link has a name
 - [x] Builds use no database unless told to, and never clear a folder they did not make
+- [x] Limits on size, complexity, raw HTML and ignored database errors for new code
+- [x] Claude must ask before putting code on `main`, and runs the checks before finishing
+- [x] Life log design written: `docs/life-log-design.md`
 
 ## Next, in order
 
-1. Protect `main` on GitHub: pull requests only, with both checks passing. Then
+1. Build the life log from `docs/life-log-design.md`, starting with the tables and
+   import. Use a pull request per change from here.
+2. Pick a visual direction, then write `DESIGN.md` with shared colors, type and
+   spacing, and a check for banned patterns. Needed before life log screens.
+3. Protect `main` on GitHub: pull requests only, with both checks passing. Then
    try one nightly cloud task that opens a draft pull request.
-2. Rebuild the life log around the calendar and library: real tables, a new
-   sign-in, TypeScript and smaller files. Use a pull request per change from here.
-3. Choose the host, test it, move the domain, make the repo private, and give
+4. Choose the host, test it, move the domain, make the repo private, and give
    each app its own address.
-4. Redesign the portfolio and travel.
-5. Design the money app.
+5. Redesign the portfolio and travel.
+6. Design the money app.
 
 ## Ideas, not decided
 
