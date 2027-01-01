@@ -196,7 +196,8 @@ const saveToStorage = (key, data) => {
   catch { return false; }
 };
 // Data service: uses Supabase when signed in, localStorage otherwise
-const PAGE_CACHE_PREFIX = 'lifeErp_dashboardCache_';
+// The 2 leaves behind copies made by older versions, which can lack recent changes.
+const PAGE_CACHE_PREFIX = 'lifeErp_dashboardCache_2_';
 const saveCount = {}; // per domain, so a refresh can tell that something was saved meanwhile
 /** Keeps the copy used for quick refreshes current, so deleted entries cannot come back from it. */
 const updatePageCache = (domain, data) => {
@@ -400,7 +401,7 @@ if (document.getElementById('mainContent')) {
     await (window.dataService?.init?.() ?? Promise.resolve());
     await (window.dataService?.getSession?.() ?? Promise.resolve());
   }
-  const cacheKey = 'lifeErp_dashboardCache_' + (session?.user?.id ?? 'local');
+  const cacheKey = PAGE_CACHE_PREFIX + (session?.user?.id ?? 'local');
   let hadCache = false;
   let data = null;
   try {
@@ -514,7 +515,7 @@ if (document.getElementById('mainContent')) {
     showToast(...SYNC_MESSAGES[status]);
   };
   window.addEventListener('lifeerp:sync', (e) => showSyncStatus(e.detail.status));
-  if (window.dataService?._loadFailed.size) showSyncStatus('load-failed'); // loading ran before this
+  if (window.dataService?._loadFailed?.size) showSyncStatus('load-failed'); // loading ran before this
 
   const addNotification = (title, message, type = 'info') => {
     const list = getNotifications();

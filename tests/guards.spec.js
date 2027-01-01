@@ -9,7 +9,7 @@ const hook = resolve('.claude/hooks/ask-before-main.mjs');
 
 function repoOn(branch) {
   const dir = mkdtempSync(join(tmpdir(), 'guard-'));
-  execFileSync('git', ['init', '-q', '-b', branch, dir]);
+  if (branch) execFileSync('git', ['init', '-q', '-b', branch, dir]);
   return dir;
 }
 
@@ -29,11 +29,23 @@ test('Claude must ask before putting code on main', () => {
     'npm test && git push origin main',
     'git push --all',
     'gh pr merge 3 --squash',
+    'git checkout main && git merge feature && git push',
+    'git switch main; git push',
+    'git checkout -q main && git push',
+    'git push \\\n origin main',
+    'git push origin \\\n main',
+    'gh pr \\\n merge 1',
+    'gh api -X PUT repos/o/r/pulls/1/merge',
+    'gh api -X PATCH repos/o/r/git/refs/heads/main -f sha=abc',
+    'B=main; git push origin HEAD:$B',
   ]) {
     expect(asks(command), command).toBe(true);
   }
   expect(asks('git push', 'main')).toBe(true);
   expect(asks('git push origin HEAD', 'main')).toBe(true);
+  expect(asks('git push origin 2>&1', 'main')).toBe(true);
+  expect(asks('git push -o x origin', 'main')).toBe(true);
+  expect(asks('git push origin feature', null), 'outside a repository').toBe(true);
 });
 
 test('Claude can push other branches without asking', () => {
@@ -43,6 +55,9 @@ test('Claude can push other branches without asking', () => {
     'git push origin maintenance',
     'git push origin fix-main-menu',
     'git log main',
+    'git checkout -b feature main',
+    'gh pr view 1',
+    'gh api repos/o/r/pulls/1',
   ]) {
     expect(asks(command), command).toBe(false);
   }
@@ -61,6 +76,7 @@ test('Claude must ask before anything that cannot be undone, and cannot read sec
       'Bash(git reset --hard *)',
       'Bash(git clean *)',
       'Bash(supabase db push *)',
+      'Bash(supabase * --linked)',
       'mcp__*__apply_migration',
       'mcp__*__execute_sql',
       'mcp__*__buy_*',

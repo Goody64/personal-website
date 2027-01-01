@@ -2,18 +2,28 @@
 import { execFileSync } from 'node:child_process';
 import { text } from 'node:stream/consumers';
 
-const command = JSON.parse(await text(process.stdin)).tool_input?.command ?? '';
+const input = JSON.parse(await text(process.stdin)).tool_input?.command ?? '';
+const command = input.replace(/\\\n/g, ' ');
 
 const pushes = [...command.matchAll(/\bgit\b[^;&|\n]*\bpush\b([^;&|\n]*)/g)].map((m) => m[1]);
-const namesMain = (args) => /(^|[\s:/+'"])(main|master)(?=$|[\s'"])|--(all|mirror)\b/.test(args);
-// `git push` and `git push origin` send the current branch.
-const sendsCurrent = (args) =>
-  /\bHEAD\b(?!:)/.test(args) || args.split(/\s+/).filter((a) => a && !a.startsWith('-')).length < 2;
-const onMain = () =>
-  /^(main|master)$/.test(execFileSync('git', ['branch', '--show-current'], { encoding: 'utf8' }).trim());
+// Names main, sends every branch, or hides the branch name in a variable.
+const mayNameMain = (args) => /(^|[\s:/+'"])(main|master)(?=$|[\s'"])|--(all|mirror)\b|\$/.test(args);
+const switchesToMain = /\bgit\b[^;&|\n]*\b(checkout|switch)\s+(-\S+\s+)*(main|master)\b/.test(command);
+const onMain = () => {
+  try {
+    const branch = execFileSync('git', ['branch', '--show-current'], { encoding: 'utf8' });
+    return /^(main|master)$/.test(branch.trim());
+  } catch {
+    return true; // Not in a repository, so the branch is unknown.
+  }
+};
 
-const merges = /\bgh\b[^;&|\n]*\bpr\s+merge\b/.test(command);
-if (merges || pushes.some((args) => namesMain(args) || (sendsCurrent(args) && onMain()))) {
+const pushesMain = pushes.length && (pushes.some(mayNameMain) || switchesToMain || onMain());
+const mergesOnGitHub =
+  /\bgh\b[^;&|\n]*\bpr\s+merge\b/.test(command) ||
+  /\bgh\s+api\b[^;&|\n]*(\/merges?\b|refs\/heads\/(main|master)\b)/.test(command);
+
+if (pushesMain || mergesOnGitHub) {
   console.log(
     JSON.stringify({
       hookSpecificOutput: {

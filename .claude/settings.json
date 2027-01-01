@@ -16,6 +16,7 @@
       "Bash(supabase db reset *)",
       "Bash(supabase link *)",
       "Bash(supabase * --linked *)",
+      "Bash(supabase * --linked)",
       "mcp__*__apply_migration",
       "mcp__*__execute_sql",
       "mcp__*__deploy_edge_function",

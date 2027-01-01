@@ -132,9 +132,18 @@ const dataService = {
     setLocal(UNSAVED_PREFIX + this._userId, unsaved ? [...rest, domain] : rest);
   },
 
-  /** Waits for saves in progress and retries failed ones. Resolves to false if any still fail. */
+  /** Whether entries logged while signed out are missing from this account. Signing out deletes them. */
+  _hasSignedOutData() {
+    return DATA_DOMAINS.some((domain) => {
+      const account = this._userId ? getLocal(this._key(domain)) : null;
+      const both = mergeDomain(domain, getLocal(DATA_KEYS[domain]), account);
+      return countDomainRecords(domain, both) > countDomainRecords(domain, account);
+    });
+  },
+
+  /** Waits for saves in progress and retries failed ones. Resolves to false if signing out would lose anything. */
   async saveUnsaved() {
-    if (!this._useCloud || !this._supabase) return true;
+    if (!this._useCloud || !this._supabase) return !this._hasSignedOutData();
     await Promise.all(Object.values(this._saveQueue));
     for (const domain of this._unsaved()) {
       const pending = this._notInCloud[domain];
@@ -147,7 +156,7 @@ const dataService = {
         await this.save(domain, mergeDomain(domain, pending, stored));
       }
     }
-    return (await Promise.all(Object.values(this._saveQueue))).every(Boolean);
+    return (await Promise.all(Object.values(this._saveQueue))).every(Boolean) && !this._hasSignedOutData();
   },
 
   /** Why the cloud cannot be reached, or '' if it can. Loads no data, so later saves are unaffected. */
@@ -327,6 +336,11 @@ const dataService = {
       ? mergeDomain(domain, local, cloud)
       : cloud ?? local ?? getDefault(domain);
     setLocal(this._key(domain), result);
+    // Something here never reached the cloud, so signing out must save it first. Only whole
+    // records count: an older copy of one may have been changed on another device since.
+    if (countDomainRecords(domain, result) > countDomainRecords(domain, cloud)) {
+      this._markUnsaved(domain, true);
+    }
     return result;
   },
 

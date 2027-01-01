@@ -72,8 +72,8 @@ Interface work starts after a visual direction is picked.
 Google through Supabase. It attaches to an existing account when the email matches;
 if it differs, that account is linked by hand while signed in with its password.
 
-1. Turn off new sign-ups before Google is enabled. Anyone can register an unverified
-   address today, and a later Google sign-in would join that account.
+1. Turn off new sign-ups before Google is enabled. Otherwise a Google
+   sign-in could join an account that someone else registered with that address.
 2. List the existing accounts as keep or unknown. Delete none.
 3. Add Google. Passwords keep working, because the old app needs them for a rollback.
 4. After the rollback window, and once every kept account has used Google: turn
@@ -94,8 +94,8 @@ published again.
 4. Dump the old table and test restoring it.
 5. Lock the old life log in the database, so a tab left open cannot save to it. The
    other old sections keep working. Reading and export still work.
-6. Copy the trial rows to another table, empty `entries` and import into it. Entries with a bad date or
-   unknown activity are listed for a decision, never dropped or guessed.
+6. Copy the trial rows to another table, empty `entries` and import into it. Entries with a bad id, date or
+   activity are listed for a decision, never dropped or guessed.
 7. Compare both ways: every old entry matches, and there are no extras. If anything
    differs, unlock the old app and stop.
 8. Open v2. Offer any entries made only in the trial.
@@ -125,4 +125,4 @@ One pull request each, tested on the local database:
 6. Trial, then the switch, each with approval at that point
 
 v2 gets its own address and never replaces or changes the current app before the
-switch. The switch waits until v2 is finished and Jacob is home to take part in it.
+switch. The switch waits until v2 is finished and the owner can take part in it.

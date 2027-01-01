@@ -98,6 +98,7 @@ const BAD = {
   'bad date ': old('x', 'movie', { title: 'x' }, { date: '2026-02-30' }),
   'unknown activity': old('x', 'concert', { title: 'x' }),
   'no id': old(undefined, 'movie', { title: 'x' }),
+  'bad id': old(5, 'movie', { title: 'x' }),
   'repeated id': old('ok', 'movie', { title: 'x' }),
   'no details': old('x', 'movie', undefined),
   'bad saved time': old('x', 'movie', { title: 'x' }, { createdAt: 'today' }),

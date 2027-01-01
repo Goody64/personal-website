@@ -18,8 +18,8 @@ Where the rebuild stands, so a new session can pick it up.
 - Travel stays off the live site until it is redesigned (`"published": false` in
   `apps.json`). It still runs locally.
 - Life log v2 is an addition at its own address. The current app stays in place until
-  one switch, with a rehearsed way back. Jacob takes part in that switch, from home,
-  once v2 is finished.
+  one switch, with a rehearsed way back. The owner takes part in that switch, once
+  v2 is finished.
 - Sign-in moves to Google with life log v2. Turn off new sign-ups first.
 - The money app is designed fresh. The old finance code is optional reference.
 - Local runs and tests never use the hosted database.
@@ -37,7 +37,8 @@ Where the rebuild stands, so a new session can pick it up.
 - [x] Sign-in tested, including staying signed in across this update
 - [x] Publishing waits for the checks to pass
 - [x] Deleted life log entries no longer come back after a refresh, unless deleted in
-      the moment before the refresh finishes. v2 fixes that properly.
+      the moment before the refresh finishes. One deleted on another device can still
+      come back. v2 fixes both properly.
 - [x] Saving during a refresh, or after opening settings, never erases entries from
       another device. Changes to existing habits, tasks, goals, chores and finance can
       still be undone by a refresh elsewhere, as before; those are not in v2.
@@ -46,8 +47,8 @@ Where the rebuild stands, so a new session can pick it up.
 - [x] Builds use no database unless told to, and never clear a folder they did not make
 - [x] Limits on size, complexity, raw HTML and ignored database errors for new code
 - [x] Claude must ask before putting code on `main`, and runs the checks before finishing
-- [x] Claude must ask before anything that cannot be undone, even in auto mode, and
-      cannot open secret files
+- [x] Claude must ask before the destructive commands listed in `.claude/settings.json`,
+      even in auto mode, and its file tools cannot open secret files
 - [x] Life log v2 designed and checked by three reviewers: `docs/life-log-design.md`
 
 ## Next, in order
@@ -58,7 +59,9 @@ database changes and spending still need a yes each time.
 
 1. Build life log v2 from `docs/life-log-design.md`. The table, import and matching
    check are built and tested locally. Next is the app shell with Google sign-in. Use
-   a pull request per change from here.
+   a pull request per change from here. With the app shell, make the limits for new
+   code cover TypeScript and React files, ban `dangerouslySetInnerHTML`, and catch more
+   ways of ignoring a database error.
 2. Pick a visual direction, then write `DESIGN.md` with shared colors, type and
    spacing, and a check for banned patterns. Needed before life log screens.
 3. Let Claude work unattended, in this order:

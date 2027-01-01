@@ -286,3 +286,71 @@ for (const copy of [null, '[]']) {
     expect(after.length).toBe(saved.length);
   });
 }
+
+test('signing out asks before deleting entries logged while signed out', async ({ page, baseURL }) => {
+  await signIn(page, baseURL);
+  await page.evaluate(() => {
+    const entry = { id: 'x', type: 'movie', date: '2026-01-02', createdAt: 1, data: { title: 'x' } };
+    localStorage.setItem('lifeErp_lifeLog', JSON.stringify([entry]));
+  });
+  const asked = page.waitForEvent('dialog').then((d) => d.dismiss().then(() => d.message()));
+  await page.evaluate(() => document.getElementById('logoutBtn').click());
+  expect(await asked).toMatch(/only on this device/);
+  expect(page.url()).toContain('dashboard');
+  expect(await page.evaluate(() => localStorage.getItem('lifeErp_lifeLog'))).toContain('movie');
+});
+
+test('an entry only the browser has reaches the cloud before signing out', async ({ page, baseURL }) => {
+  await signIn(page, baseURL);
+  // What an older version left after a failed save: no note that it is unsaved.
+  await page.evaluate(() => {
+    const { dataService } = window;
+    const key = dataService._key('lifeLog');
+    const log = JSON.parse(localStorage.getItem(key));
+    const entry = { type: 'movie', date: '2026-01-02', createdAt: 1, data: { title: 'x' } };
+    localStorage.setItem(key, JSON.stringify([...log, { id: 'only-here', ...entry }]));
+    dataService._markUnsaved('lifeLog', false);
+    sessionStorage.clear();
+  });
+  await page.reload();
+  await ready(page);
+  await page.evaluate(() => document.getElementById('logoutBtn').click());
+  await page.waitForURL(/logout=1/);
+  await signIn(page, baseURL);
+  expect((await cloudLog(page)).map((e) => e.id)).toContain('only-here');
+});
+
+test('signing out does not ask about signed-out entries the account already has', async ({ page, baseURL }) => {
+  const asked = [];
+  page.on('dialog', (d) => d.accept().then(() => asked.push(d.message())));
+  await signIn(page, baseURL);
+  await page.evaluate(() => {
+    const copy = localStorage.getItem(window.dataService._key('lifeLog'));
+    localStorage.setItem('lifeErp_lifeLog', JSON.stringify(JSON.parse(copy).slice(0, 5)));
+  });
+  await page.evaluate(() => document.getElementById('logoutBtn').click());
+  await page.waitForURL(/logout=1/);
+  expect(asked).toEqual([]);
+});
+
+test('signing out keeps a change made on another device', async ({ page, baseURL }) => {
+  await signIn(page, baseURL);
+  const habit = { id: `h-${Date.now()}`, name: 'Read', createdAt: 1, completions: [] };
+  await page.evaluate(async (old) => {
+    const { dataService } = window;
+    await dataService.save('habits', [old]);
+    const user_id = (await dataService.getSession()).user.id;
+    const ticked = [{ ...old, completions: ['2026-01-02'] }];
+    const row = { user_id, domain: 'habits', data: ticked, updated_at: new Date().toISOString() };
+    const { error } = await dataService._supabase.from('user_data').upsert(row, { onConflict: 'user_id,domain' });
+    if (error) throw error;
+    sessionStorage.clear(); // like opening a new tab
+  }, habit);
+  await page.reload();
+  await ready(page);
+  await page.evaluate(() => document.getElementById('logoutBtn').click());
+  await page.waitForURL(/logout=1/);
+  await signIn(page, baseURL);
+  const habits = await page.evaluate(() => window.dataService.getCloudOnly('habits'));
+  expect(habits.find((h) => h.id === habit.id).completions).toEqual(['2026-01-02']);
+});

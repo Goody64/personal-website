@@ -66,6 +66,7 @@ SELECT o.user_id, p.problem, o.entry
 FROM (SELECT *, count(*) OVER (PARTITION BY user_id, id) AS copies FROM life_import.old) o
 CROSS JOIN LATERAL (VALUES
   ('no id', coalesce(o.id, '') = ''),
+  ('bad id', coalesce(jsonb_typeof(o.entry -> 'id'), 'string') NOT IN ('string', 'null')),
   ('repeated id', o.id <> '' AND o.copies > 1),
   ('unknown activity', NOT EXISTS (SELECT FROM life_import.activities a WHERE a.type = o.type)),
   ('bad date', NOT coalesce(o.entry ->> 'date' ~ '^\d{4}-\d\d-\d\d$'
