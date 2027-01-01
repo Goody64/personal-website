@@ -372,3 +372,14 @@ test('signing out after the session expired asks before deleting unsaved changes
   const kept = await page.evaluate(() => JSON.stringify({ ...localStorage }));
   expect(kept).toContain('Not saved');
 });
+
+test("saving leaves other accounts' page copies alone", async ({ page, baseURL }) => {
+  await signIn(page, baseURL);
+  const other = await page.evaluate(async () => {
+    const key = 'lifeErp_dashboardCache_someone-else';
+    sessionStorage.setItem(key, JSON.stringify({ goals: [] }));
+    await saveData('goals', [{ id: 'mine', title: 'Mine', createdAt: 1 }]);
+    return sessionStorage.getItem(key);
+  });
+  expect(JSON.parse(other)).toEqual({ goals: [] });
+});

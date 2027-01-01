@@ -201,13 +201,12 @@ const saveCount = {}; // per domain, so a refresh can tell that something was sa
 /** Keeps the copy used for quick refreshes current, so deleted entries cannot come back from it. */
 const updatePageCache = (domain, data) => {
   saveCount[domain] = (saveCount[domain] || 0) + 1;
-  for (const key of Object.keys(sessionStorage).filter(k => k.startsWith(PAGE_CACHE_PREFIX))) {
-    try {
-      const cached = JSON.parse(sessionStorage.getItem(key));
-      if (cached) sessionStorage.setItem(key, JSON.stringify({ ...cached, [domain]: data }));
-    } catch {
-      sessionStorage.removeItem(key);
-    }
+  const key = PAGE_CACHE_PREFIX + (window.dataService?._userId ?? 'local');
+  try {
+    const cached = JSON.parse(sessionStorage.getItem(key));
+    if (cached) sessionStorage.setItem(key, JSON.stringify({ ...cached, [domain]: data }));
+  } catch {
+    sessionStorage.removeItem(key);
   }
 };
 /** False if something could not be saved to the cloud and the user chose to stay signed in. */

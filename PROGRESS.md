@@ -41,7 +41,8 @@ Where the rebuild stands, so a new session can pick it up.
       come back. v2 fixes both properly.
 - [x] Saving during a refresh, or after opening settings, never erases entries from
       another device. Changes to existing habits, tasks, goals, chores and finance can
-      still be undone by a refresh elsewhere, as before; those are not in v2.
+      still be undone by a refresh elsewhere, as before, or by signing out after a tab
+      closed in the middle of a save; those are not in v2.
 - [x] Signing out retries unsaved changes and asks before dropping any that
       failed to save from this version on
 - [x] Portfolio email, phone and logo links work; every link has a name
