@@ -120,10 +120,12 @@ const dataService = {
   _mergeBeforeSave: new Set(),
   _seenAt: {},
   _saveQueue: {},
+  _loadFailed: new Set(),
+  _notInCloud: {}, // what the last failed or running save tried to store, in case the browser's storage is full
 
   // Domains with changes that never reached the cloud. Stored, so a refresh remembers them.
   _unsaved() {
-    return getLocal(UNSAVED_PREFIX + this._userId) || [];
+    return [...new Set([...(getLocal(UNSAVED_PREFIX + this._userId) || []), ...Object.keys(this._notInCloud)])];
   },
   _markUnsaved(domain, unsaved) {
     const rest = this._unsaved().filter((d) => d !== domain);
@@ -134,8 +136,38 @@ const dataService = {
   async saveUnsaved() {
     if (!this._useCloud || !this._supabase) return true;
     await Promise.all(Object.values(this._saveQueue));
-    for (const domain of this._unsaved()) await this.save(domain, getLocal(this._key(domain)));
-    return !this._unsaved().length;
+    for (const domain of this._unsaved()) {
+      const pending = this._notInCloud[domain];
+      const stored = getLocal(this._key(domain));
+      // With no copy left there is nothing to save, and saving would empty the cloud copy.
+      if (pending == null && stored == null) this._markUnsaved(domain, false);
+      else {
+        // The stored copy may hold another tab's changes, which this page is not showing.
+        if (JSON.stringify(pending) !== JSON.stringify(stored)) this._mergeBeforeSave.add(domain);
+        await this.save(domain, mergeDomain(domain, pending, stored));
+      }
+    }
+    return (await Promise.all(Object.values(this._saveQueue))).every(Boolean);
+  },
+
+  /** Why the cloud cannot be reached, or '' if it can. Loads no data, so later saves are unaffected. */
+  async connectionError() {
+    const { error } = await this._supabase.from('user_data').select('domain').limit(1);
+    return error ? error.message || 'unknown error' : '';
+  },
+
+  /** The page is showing an older copy, so until it catches up every save must merge with the cloud. */
+  startedFromOldCopy() {
+    DATA_DOMAINS.forEach((domain) => this._mergeBeforeSave.add(domain));
+  },
+  /** Loads a domain once its running saves are done. */
+  async latest(domain) {
+    await this._saveQueue[domain];
+    return this.get(domain);
+  },
+  /** The page now shows what `latest` returned, so its saves can replace the cloud copy. */
+  showingLatest(domain) {
+    if (!this._loadFailed.has(domain)) this._mergeBeforeSave.delete(domain);
   },
 
   // Local cache key. When signed in, namespace by user id so different accounts
@@ -282,8 +314,10 @@ const dataService = {
     let cloud;
     try {
       cloud = await this.getCloudOnly(domain);
+      this._loadFailed.delete(domain);
     } catch (err) {
       console.warn('DataService get error:', err);
+      this._loadFailed.add(domain);
       this._mergeBeforeSave.add(domain);
       this._report('load-failed', domain);
       return getLocal(this._key(domain)) ?? getDefault(domain);
@@ -302,11 +336,14 @@ const dataService = {
     setLocal(this._key(domain), snapshot); // cache locally (namespaced per user when signed in)
     if (!this._useCloud || !this._supabase) return Promise.resolve(true);
     this._markUnsaved(domain, true);
+    this._notInCloud[domain] = snapshot;
     // One at a time per domain, so an older save can never land after a newer one.
     const run = (this._saveQueue[domain] || Promise.resolve()).then(() => this._saveToCloud(domain, snapshot));
     this._saveQueue[domain] = run;
     run.then((ok) => {
-      if (ok && this._saveQueue[domain] === run) this._markUnsaved(domain, false);
+      if (!ok || this._saveQueue[domain] !== run) return;
+      delete this._notInCloud[domain];
+      this._markUnsaved(domain, false);
     });
     return run;
   },

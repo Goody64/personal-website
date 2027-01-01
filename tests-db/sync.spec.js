@@ -20,6 +20,9 @@ const signIn = async (page, baseURL) => {
   await page.waitForFunction(() => typeof window.openLogModal === 'function');
 };
 
+const ready = (page) => page.waitForFunction(() => typeof window.openLogModal === 'function');
+/** Waits until a refreshed page has caught up with the cloud. */
+const refreshed = (page) => page.waitForFunction(() => !window.dataService._mergeBeforeSave.size);
 const cloudLog = (page) => page.evaluate(() => window.dataService.getCloudOnly('lifeLog'));
 const settled = (page) => page.evaluate(() => window.dataService._saveQueue.lifeLog);
 const titles = (log) => log.map((e) => e.data.title);
@@ -107,7 +110,7 @@ test('a deleted entry stays deleted when signed in', async ({ page, baseURL }) =
   expect(await settled(page)).toBe(true);
   await page.reload();
   await page.waitForFunction(() => typeof window.openLogModal === 'function');
-  await page.waitForTimeout(1500); // the page refreshes its data in the background
+  await refreshed(page);
   await page.evaluate(async (t) => {
     const log = await window.dataService.getCloudOnly('lifeLog');
     window.deleteEntry(log.find((e) => e.data.title === t).id);
@@ -115,7 +118,7 @@ test('a deleted entry stays deleted when signed in', async ({ page, baseURL }) =
   expect(await settled(page)).toBe(true);
   await page.reload();
   await page.waitForFunction(() => typeof window.openLogModal === 'function');
-  await page.waitForTimeout(1500);
+  await refreshed(page);
   await settled(page);
   expect(titles(await cloudLog(page))).not.toContain(title);
 });
@@ -141,3 +144,145 @@ test('signing out never silently drops an unsaved entry', async ({ page, baseURL
   await signIn(page, baseURL);
   expect(titles(await cloudLog(page))).toContain(title);
 });
+
+/** Refreshes the page, but the cloud copy of the life log takes a while to arrive. */
+async function slowRefresh(page) {
+  await page.route(isLifeLog, async (route) => {
+    if (route.request().method() === 'GET') await new Promise((done) => setTimeout(done, 1000));
+    await route.continue();
+  });
+  await page.reload();
+  await ready(page);
+}
+
+/** Opens the app on a laptop, then logs an entry on a phone that the laptop has not seen. */
+async function phoneLogged(page, browser, baseURL, title) {
+  await signIn(page, baseURL);
+  const phone = await (await browser.newContext()).newPage();
+  await signIn(phone, baseURL);
+  await logMovie(phone, title);
+  expect(await settled(phone)).toBe(true);
+  await phone.context().close();
+}
+
+test('saving something else during a refresh keeps entries from another device', async ({ page, browser, baseURL }) => {
+  const stamp = Date.now();
+  await phoneLogged(page, browser, baseURL, `Phone ${stamp}`);
+  await slowRefresh(page);
+  await page.evaluate(() => /* global saveData */ saveData('goals', []));
+  await refreshed(page);
+  await logMovie(page, `Laptop ${stamp}`);
+  expect(await settled(page)).toBe(true);
+  expect(titles(await cloudLog(page))).toEqual(expect.arrayContaining([`Phone ${stamp}`, `Laptop ${stamp}`]));
+});
+
+test('logging during a refresh keeps entries from another device', async ({ page, browser, baseURL }) => {
+  page.on('dialog', (d) => d.accept());
+  const stamp = Date.now();
+  await phoneLogged(page, browser, baseURL, `Phone ${stamp}`);
+  await slowRefresh(page);
+  await logMovie(page, `During ${stamp}`);
+  await refreshed(page);
+  await expect(page.locator('#lifelog').getByText(`Phone ${stamp}`)).toBeVisible();
+  await logMovie(page, `After ${stamp}`);
+  expect(await settled(page)).toBe(true);
+  expect(titles(await cloudLog(page))).toEqual(
+    expect.arrayContaining([`Phone ${stamp}`, `During ${stamp}`, `After ${stamp}`]),
+  );
+
+  // Once the refresh is done, deleting works normally again.
+  await page.evaluate(async (t) => {
+    const log = await window.dataService.getCloudOnly('lifeLog');
+    window.deleteEntry(log.find((e) => e.data.title === t).id);
+  }, `After ${stamp}`);
+  expect(await settled(page)).toBe(true);
+  expect(titles(await cloudLog(page))).not.toContain(`After ${stamp}`);
+});
+
+test('an unsaved entry survives sign-out even when browser storage is full', async ({ page, baseURL }) => {
+  const title = `Full storage ${Date.now()}`;
+  let failing = true;
+  await signIn(page, baseURL);
+  await page.route('**/rest/v1/user_data*', (route) =>
+    failing && route.request().method() === 'POST' ? route.abort() : route.continue(),
+  );
+  await page.evaluate(() => {
+    Storage.prototype.setItem = () => {
+      throw new DOMException('full', 'QuotaExceededError');
+    };
+  });
+  await logMovie(page, title);
+  expect(await settled(page)).toBe(false);
+  failing = false;
+  await page.evaluate(() => document.getElementById('logoutBtn').click());
+  await page.waitForURL(/logout=1/);
+  await signIn(page, baseURL);
+  expect(titles(await cloudLog(page))).toContain(title);
+});
+
+test('an ordinary refresh shows no warning', async ({ page, baseURL }) => {
+  await signIn(page, baseURL);
+  await page.reload();
+  await ready(page);
+  await expect(page.getByText('Could not load from the cloud')).toHaveCount(0);
+});
+
+for (const wait of [0, 300, 700]) {
+  test(`signing out ${wait} ms after a refresh does not ask about unsaved changes`, async ({ page, baseURL }) => {
+    const asked = [];
+    page.on('dialog', (d) => d.accept().then(() => asked.push(d.message())));
+    await signIn(page, baseURL);
+    await page.route('**/rest/v1/user_data*', async (route) => {
+      await new Promise((done) => setTimeout(done, 100));
+      await route.continue();
+    });
+    await page.reload();
+    await ready(page);
+    await page.waitForTimeout(wait);
+    await page.evaluate(() => document.getElementById('logoutBtn').click());
+    await page.waitForURL(/logout=1/);
+    expect(asked).toEqual([]);
+  });
+}
+
+test('opening settings does not make a later save erase a task from another device', async ({ page, baseURL }) => {
+  const id = `phone-${Date.now()}`;
+  await signIn(page, baseURL);
+  const kept = await page.evaluate(async (taskId) => {
+    const { dataService } = window;
+    const user = (await dataService.getSession()).user.id;
+    const row = { user_id: user, domain: 'tasks', updated_at: new Date().toISOString() };
+    const task = { id: taskId, title: 'From the phone', createdAt: Date.now() };
+    const { error } = await dataService._supabase
+      .from('user_data')
+      .upsert({ ...row, data: [task] }, { onConflict: 'user_id,domain' });
+    if (error) throw error;
+    window.showSection('settings');
+    await window.updateCloudSyncStatus?.();
+    await new Promise((done) => setTimeout(done, 1000));
+    await dataService.save('tasks', [{ id: 'laptop', title: 'x', createdAt: Date.now() }]);
+    return (await dataService.getCloudOnly('tasks')).map((t) => t.id);
+  }, id);
+  expect(kept).toContain(id);
+});
+
+for (const copy of [null, '[]']) {
+  test(`signing out with a lost browser copy (${copy}) keeps the cloud copy`, async ({ page, baseURL }) => {
+    await signIn(page, baseURL);
+    const saved = await cloudLog(page);
+    expect(saved.length).toBeGreaterThan(3000);
+    await page.evaluate((left) => {
+      const { dataService } = window;
+      const key = dataService._key('lifeLog');
+      if (left === null) localStorage.removeItem(key);
+      else localStorage.setItem(key, left);
+      dataService._markUnsaved('lifeLog', true);
+    }, copy);
+    await page.evaluate(() => document.getElementById('logoutBtn').click());
+    await page.waitForURL(/logout=1/);
+    await signIn(page, baseURL);
+    const after = await cloudLog(page);
+    if (!after.length) await page.evaluate((log) => window.dataService.save('lifeLog', log), saved);
+    expect(after.length).toBe(saved.length);
+  });
+}

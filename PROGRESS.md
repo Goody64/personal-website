@@ -36,7 +36,11 @@ Where the rebuild stands, so a new session can pick it up.
 - [x] Lint, formatting, type checks and tests on every branch, plus `CLAUDE.md`
 - [x] Sign-in tested, including staying signed in across this update
 - [x] Publishing waits for the checks to pass
-- [x] Deleted life log entries no longer come back after a refresh
+- [x] Deleted life log entries no longer come back after a refresh, unless deleted in
+      the moment before the refresh finishes. v2 fixes that properly.
+- [x] Saving during a refresh, or after opening settings, never erases entries from
+      another device. Changes to existing habits, tasks, goals, chores and finance can
+      still be undone by a refresh elsewhere, as before; those are not in v2.
 - [x] Signing out retries unsaved changes and asks before dropping any
 - [x] Portfolio email, phone and logo links work; every link has a name
 - [x] Builds use no database unless told to, and never clear a folder they did not make
@@ -47,6 +51,10 @@ Where the rebuild stands, so a new session can pick it up.
 - [x] Life log v2 designed and checked by three reviewers: `docs/life-log-design.md`
 
 ## Next, in order
+
+How every change lands: reviewers check it before the push, GitHub runs the checks,
+fresh reviewers read the pull request, then it can merge. The v2 switch, hosted
+database changes and spending still need a yes each time.
 
 1. Build life log v2 from `docs/life-log-design.md`. The table, import and matching
    check are built and tested locally. Next is the app shell with Google sign-in. Use
