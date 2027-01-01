@@ -9,7 +9,7 @@
     "build": "node scripts/build.mjs",
     "dev": "node scripts/dev.mjs",
     "test": "node scripts/build.mjs --offline && playwright test",
-    "db": "supabase start -x studio,imgproxy,logflare,vector,realtime,edge-runtime,mailpit,postgres-meta,supavisor",
+    "db": "supabase start -x studio,imgproxy,logflare,vector,realtime,edge-runtime,mailpit,postgres-meta,supavisor && supabase migration up --local",
     "db:stop": "supabase stop",
     "test:db": "playwright test -c playwright.db.config.js",
     "lint": "eslint .",

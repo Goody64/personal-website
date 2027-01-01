@@ -45,8 +45,9 @@ Where the rebuild stands, so a new session can pick it up.
 
 ## Next, in order
 
-1. Build life log v2 from `docs/life-log-design.md`, starting with the tables and
-   import. Use a pull request per change from here.
+1. Build life log v2 from `docs/life-log-design.md`. The table, import and matching
+   check are built and tested locally. Next is the app shell with Google sign-in. Use
+   a pull request per change from here.
 2. Pick a visual direction, then write `DESIGN.md` with shared colors, type and
    spacing, and a check for banned patterns. Needed before life log screens.
 3. Protect `main` on GitHub: pull requests only, with both checks passing. Then
@@ -58,6 +59,9 @@ Where the rebuild stands, so a new session can pick it up.
 
 ## Ideas, not decided
 
+- After life log v2 is switched on, go through the old app's unfinished features
+  (tasks, goals, habits, chores, journal, health charts, dashboard) and decide which
+  are worth building properly. Not before then.
 - Travel could be its own site, a personal travel journal, linked with a travel
   Instagram account, or a mix. Decide what it is for before the redesign, and
   whether posts start on the site or on Instagram.

@@ -38,6 +38,8 @@ covers screens, data and sign-in.
 - Each activity defines its title with a fallback, what the library groups by, and its
   card totals. A meal is titled by what was eaten, then the restaurant, then the meal.
   Sports group by sport; work by category and project. Names ignore case and spaces.
+- The field a title came from is not repeated in `details`. If it was blank in the old
+  app it stays there, and the app removes it when the title is edited.
 - Choices are suggestions. An old value outside the list stays valid.
 - Only the signed-in owner can read, add or change rows. Nobody can delete one.
   Signed-out visitors get no access. Database views follow the same rule. Tested as
@@ -92,7 +94,7 @@ published again.
 4. Dump the old table and test restoring it.
 5. Lock the old life log in the database, so a tab left open cannot save to it. The
    other old sections keep working. Reading and export still work.
-6. Set the trial table aside and copy into an empty one. Entries with a bad date or
+6. Copy the trial rows to another table, empty `entries` and import into it. Entries with a bad date or
    unknown activity are listed for a decision, never dropped or guessed.
 7. Compare both ways: every old entry matches, and there are no extras. If anything
    differs, unlock the old app and stop.
@@ -115,7 +117,7 @@ makes all database calls.
 
 One pull request each, tested on the local database:
 
-1. Table, rules, import and comparison
+1. Table, rules, import and comparison (`supabase/migrations`, `supabase/import`)
 2. App shell and sign-in
 3. Calendar and logging
 4. Library and search
