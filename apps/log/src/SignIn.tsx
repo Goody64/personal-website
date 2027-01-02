@@ -13,7 +13,7 @@ export function SignIn({ db }: { db: Db }) {
   const [problem, setProblem] = useState(googleFailed() ? 'Google sign-in did not finish. Try again.' : null);
 
   useEffect(() => {
-    history.replaceState(null, '', location.pathname); // so an old failure is not shown again
+    if (googleFailed()) history.replaceState(null, '', location.pathname); // so an old failure is not shown again
     void db.hasGoogle().then(setGoogle);
   }, [db]);
 

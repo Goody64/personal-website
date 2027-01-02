@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { globSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test, expect } from '@playwright/test';
@@ -107,6 +107,9 @@ const IGNORED_ERRORS = {
   'ignored upload': 'async () => { await db.storage.from("photos").upload(name, file); };',
   'save in a group': 'async () => { await Promise.all(rows.map((r) => db.from("x").insert(r))); };',
   'save in a list': 'async () => { await Promise.all([db.from("x").insert(a), db.from("y").insert(b)]); };',
+  'table kept for later': 'async () => { const t = db.from("x"); await t.insert(row); };',
+  'query kept for later': 'async () => { const q = db.from("x").insert(row); await q; };',
+  'query assigned for later': 'async () => { let q; q = db.from("x").insert(row); await q; };',
   'optional call': 'async () => { await db?.from("x").insert(row); };',
   'ignored function call': 'async () => { await db.rpc("tidy"); };',
 };
@@ -149,4 +152,34 @@ test('lint rejects long functions and raw HTML in React', async () => {
   for (const file of FILES) expect(await lint(long, file), file).toContain('max-lines-per-function');
   const react = 'export const A = () => <p dangerouslySetInnerHTML={{ __html: name }} />;';
   expect(await lint(react, FILES[2])).toContain('no-restricted-syntax');
+});
+
+/** What a new app's interface code breaks in DESIGN.md. */
+function designProblems(file, code) {
+  const problems = [];
+  const colors = /#[\da-f]{3,8}\b|\b(rgb|hsl|oklch|oklab|lab|lch|color)a?\(|light-dark\(/i;
+  if (!file.endsWith('tokens.css') && colors.test(code)) problems.push('color outside tokens.css');
+  if (/gradient\(/.test(code)) problems.push('gradient');
+  if (/backdrop-filter|blur\(|text-shadow/.test(code)) problems.push('blur or glow');
+  for (const [, size, unit] of code.matchAll(/font(?:-size)?:[^;]*?([\d.]+)(px|r?em)/g)) {
+    if (Number(size) * (unit === 'px' ? 1 : 16) < 13) problems.push('text under 13px');
+  }
+  return problems;
+}
+
+test('the design check catches each banned thing', () => {
+  const found = (code) => designProblems('style.css', code);
+  expect(found('a { color: #fff; }')).toEqual(['color outside tokens.css']);
+  expect(found('a { color: rgb(0 0 0); }')).toEqual(['color outside tokens.css']);
+  expect(found('a { background: linear-gradient(var(--a), var(--b)); }')).toEqual(['gradient']);
+  expect(found('a { backdrop-filter: blur(4px); }')).toEqual(['blur or glow']);
+  expect(found('a { font-size: 0.75rem; }')).toEqual(['text under 13px']);
+  expect(found('a { font: 12px/1.4 system-ui; }')).toEqual(['text under 13px']);
+  expect(found('a { color: var(--ink); font-size: 0.875rem; }')).toEqual([]);
+});
+
+test('new apps follow DESIGN.md', () => {
+  const files = globSync('apps/log/src/**/*.{css,tsx}');
+  expect(files.length).toBeGreaterThan(5);
+  for (const file of files) expect(designProblems(file, readFileSync(file, 'utf8')), file).toEqual([]);
 });

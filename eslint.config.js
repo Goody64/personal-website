@@ -17,6 +17,7 @@ export default [
     ignores: [
       'dist/',
       'dist-db/',
+      'dist-test/',
       'test-results/',
       'test-results-db/',
       'playwright-report/',

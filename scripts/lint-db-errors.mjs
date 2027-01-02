@@ -47,8 +47,11 @@ function isDiscardedGroup(node) {
   return false;
 }
 
+const isStored = (parent) => ['VariableDeclarator', 'AssignmentExpression'].includes(parent.type);
+
 function dropsError(node) {
   const parent = realParent(node);
+  if (isStored(parent)) return true; // kept for later, where this rule cannot follow it
   if (parent.type !== 'AwaitExpression') return isDiscarded(parent) || isDiscardedGroup(node);
   const user = realParent(parent);
   if (user.type === 'VariableDeclarator') return !readsError(user.id);

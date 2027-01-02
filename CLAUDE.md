@@ -1,7 +1,8 @@
 # Working in this repo
 
 Portfolio, travel and life log are separate apps in `apps/`. None may depend on
-another. Read `PROGRESS.md` first for decisions and what is next.
+another. Read `PROGRESS.md` first for decisions and what is next, and `DESIGN.md`
+before interface work.
 
 ## Commands
 

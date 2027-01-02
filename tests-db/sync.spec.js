@@ -21,8 +21,11 @@ const signIn = async (page, baseURL) => {
 };
 
 const ready = (page) => page.waitForFunction(() => typeof window.openLogModal === 'function');
-/** Waits until a refreshed page has caught up with the cloud. */
-const refreshed = (page) => page.waitForFunction(() => !window.dataService._mergeBeforeSave.size);
+/** Waits until a refreshed page has caught up with the cloud and saved, so a test's own read cannot overlap a save. */
+const refreshed = async (page) => {
+  await page.waitForFunction(() => !window.dataService._mergeBeforeSave.size);
+  await page.evaluate(() => Promise.all(Object.values(window.dataService._saveQueue)));
+};
 const cloudLog = (page) => page.evaluate(() => window.dataService.getCloudOnly('lifeLog'));
 const settled = (page) => page.evaluate(() => window.dataService._saveQueue.lifeLog);
 const titles = (log) => log.map((e) => e.data.title);

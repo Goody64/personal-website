@@ -1,10 +1,12 @@
-// The only file that talks to Supabase.
+// The only file that connects to Supabase. Sign-in is here; entries are in entries.ts.
 import { createClient, isAuthApiError, isAuthRetryableFetchError, type Session } from '@supabase/supabase-js';
+import { entryCalls } from './entries';
+
+export type { Draft, Entry, Problem } from './entries';
 
 /** Filled in by scripts/build.mjs. Null when built without a database. */
 declare const __SUPABASE__: { url: string; anonKey: string } | null;
 
-export type Entry = { id: string; type: string; title: string; start_time: string | null };
 export type Db = ReturnType<typeof connect>;
 
 function signInProblem(error: Error) {
@@ -13,14 +15,28 @@ function signInProblem(error: Error) {
   return error.message;
 }
 
+const STORAGE_KEY = 'log-auth';
+
+/** Gives up on a stalled connection, so a save never hangs. */
+const fetchInTime: typeof fetch = (input, init) =>
+  fetch(input, { ...init, signal: init?.signal ?? AbortSignal.timeout(15_000) });
+
 function connect({ url, anonKey }: { url: string; anonKey: string }) {
   // Its own storage key, so signing out here never signs out another app at the same address.
-  const client = createClient(url, anonKey, { auth: { storageKey: 'log-auth', flowType: 'pkce' } });
+  const client = createClient(url, anonKey, {
+    auth: { storageKey: STORAGE_KEY, flowType: 'pkce' },
+    global: { fetch: fetchInTime },
+  });
 
   return {
-    /** Calls back with the session now and whenever it changes. Returns a function that stops it. */
-    onSession(callback: (session: Session | null) => void) {
-      const { data } = client.auth.onAuthStateChange((_event, session) => callback(session));
+    /**
+     * Calls back with the session now and whenever it changes. Returns a function that stops it.
+     * 'offline' means a saved session has expired and could not be renewed without a connection.
+     */
+    onSession(callback: (session: Session | 'offline' | null) => void) {
+      const { data } = client.auth.onAuthStateChange((_event, session) =>
+        callback(session ?? (localStorage.getItem(STORAGE_KEY) ? 'offline' : null)),
+      );
       return () => data.subscription.unsubscribe();
     },
 
@@ -47,22 +63,12 @@ function connect({ url, anonKey }: { url: string; anonKey: string }) {
       }
     },
 
-    /** Signs out on this device only. Works without a connection, because the session is removed first. */
+    /** Signs out on this device only. Works without a connection, but takes about 25 seconds if the session has expired. */
     async signOut() {
       await client.auth.signOut({ scope: 'local' });
     },
 
-    /** The entries logged for a day (YYYY-MM-DD), or null if they could not be loaded. */
-    async entriesOn(day: string): Promise<Entry[] | null> {
-      const { data, error } = await client
-        .from('entries')
-        .select('id, type, title, start_time')
-        .eq('date', day)
-        .is('deleted_at', null)
-        .order('start_time')
-        .order('created_at');
-      return error ? null : data;
-    },
+    ...entryCalls(client),
   };
 }
 

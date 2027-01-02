@@ -39,10 +39,10 @@ test('apps never reach into each other', async () => {
 });
 
 test('only site files are published', async () => {
-  const files = await readdir('dist', { recursive: true });
+  const files = await readdir('dist-test', { recursive: true });
   expect(files.filter((f) => /\.(sql|md|toml|ts|json|mjs)$|MANIFEST/.test(f))).toEqual([]);
   for (const f of files.filter((f) => /\.(html|js|webmanifest)$/.test(f))) {
-    expect(await readFile(`dist/${f}`, 'utf8'), f).not.toMatch(/\{\{[A-Z]+_URL\}\}|__BUILD__/);
+    expect(await readFile(`dist-test/${f}`, 'utf8'), f).not.toMatch(/\{\{[A-Z]+_URL\}\}|__BUILD__/);
   }
 });
 
