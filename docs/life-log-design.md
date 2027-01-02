@@ -61,12 +61,15 @@ React, TypeScript and Vite in `apps/log`.
   today's totals and last date for each activity.
 - One search covers every activity, including notes and places, and works on a phone.
 - New entries can always be added. Without a connection they wait in the browser,
-  marked "not saved", and send themselves later. Changing a saved entry needs a connection.
+  marked "not saved yet", and send themselves later, even after the page was closed. They
+  can be edited and deleted while they wait. Each account has its own list, and signing
+  out keeps it, after asking. If another device changed an entry before a correction
+  arrived, both are kept. Changing a saved entry needs a connection.
   Opening with an expired session and no connection must say so, not look signed out.
 - Recent months and names are kept on the device and shown first, then refreshed.
 - Export everything as JSON.
 
-Interface work starts after a visual direction is picked.
+The visual direction is picked: see [DESIGN.md](../DESIGN.md).
 
 ## Sign-in
 

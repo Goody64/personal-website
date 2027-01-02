@@ -28,11 +28,14 @@ const timeOf = (entry: Entry) =>
   entry.start_time &&
   new Date(`2000-01-01T${entry.start_time}`).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
 
+const NotSaved = () => <strong className="detail">Not saved yet</strong>;
+
 function Words({ title, detail, entry }: { title: string; detail: string; entry: Entry }) {
   return (
     <>
       <span className="title">{title}</span>
       <span className="time">{timeOf(entry)}</span>
+      {entry.waiting && <NotSaved />}
       {detail && <span className="detail">{detail}</span>}
       {entry.notes && <span className="detail notes">{entry.notes}</span>}
     </>
@@ -63,6 +66,7 @@ export function DayList({ entries, onOpen }: { entries: Entry[]; onOpen: (entry:
               <details>
                 <summary className="entry">
                   <span className="title">{first.title}</span>
+                  {group.some((entry) => entry.waiting) && <NotSaved />}
                   <span className="detail">{episodes(group)}</span>
                 </summary>
                 {group.map((entry) => (

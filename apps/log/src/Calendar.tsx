@@ -51,25 +51,27 @@ function LogBar({ log, day, onLog }: { log: Log; day: string; onLog: () => void 
 }
 
 function DayEntries({ log, day, onOpen }: { log: Log; day: string; onOpen: (entry: Entry) => void }) {
-  if (log.entries === undefined) return <p role="status">Loading…</p>;
-  if (log.entries === null) {
-    return (
-      <div role="alert">
-        <p>Your entries could not be loaded.</p>
-        <button type="button" onClick={log.retry}>
-          Try again
-        </button>
-      </div>
-    );
-  }
-  const entries = log.entries.filter((entry) => entry.date === day);
-  if (!entries.length) return <p className="quiet">Nothing logged.</p>;
-  return <DayList entries={entries} onOpen={onOpen} />;
+  const entries = (log.entries ?? log.waiting).filter((entry) => entry.date === day);
+  return (
+    <>
+      {log.entries === undefined && <p role="status">Loading…</p>}
+      {log.entries === null && (
+        <div role="alert">
+          <p>Your entries could not be loaded. You can still log new ones.</p>
+          <button type="button" onClick={log.retry}>
+            Try again
+          </button>
+        </div>
+      )}
+      {log.entries && !entries.length && <p className="quiet">Nothing logged.</p>}
+      {!!entries.length && <DayList entries={entries} onOpen={onOpen} />}
+    </>
+  );
 }
 
-export function Calendar({ db }: { db: Db }) {
+export function Calendar({ db, userId }: { db: Db; userId: string }) {
   const { today, day, pick } = useDay();
-  const log = useLog(db, monthOf(day));
+  const log = useLog(db, userId, monthOf(day));
   const [sheet, setSheet] = useState<{ entry?: Entry } | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const onDay = log.entries?.filter((entry) => entry.date === day);
@@ -89,6 +91,7 @@ export function Calendar({ db }: { db: Db }) {
         </h2>
         <DayEntries log={log} day={day} onOpen={(entry) => setSheet({ entry })} />
         <div className="foot">
+          {!!log.waiting.length && <p>{countOf(log.waiting)} not saved yet</p>}
           <Message notice={log.notice} />
           <LogBar log={log} day={day} onLog={() => setSheet({})} />
         </div>

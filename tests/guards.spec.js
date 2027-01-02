@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test, expect } from '@playwright/test';
 import { ESLint } from 'eslint';
+import ts from 'typescript';
 
 const hook = resolve('.claude/hooks/ask-before-main.mjs');
 
@@ -154,14 +155,71 @@ test('lint rejects long functions and raw HTML in React', async () => {
   expect(await lint(react, FILES[2])).toContain('no-restricted-syntax');
 });
 
+// Every color name in CSS.
+const NAMED = new RegExp(
+  `(?<![\\w./-])(${`
+  aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue blueviolet brown
+  burlywood cadetblue chartreuse chocolate coral cornflowerblue cornsilk crimson cyan darkblue darkcyan
+  darkgoldenrod darkgr[ae]y darkgreen darkkhaki darkmagenta darkolivegreen darkorange darkorchid darkred
+  darksalmon darkseagreen darkslateblue darkslategr[ae]y darkturquoise darkviolet deeppink deepskyblue
+  dimgr[ae]y dodgerblue firebrick floralwhite forestgreen fuchsia gainsboro ghostwhite gold goldenrod gr[ae]y
+  green greenyellow honeydew hotpink indianred indigo ivory khaki lavender lavenderblush lawngreen
+  lemonchiffon lightblue lightcoral lightcyan lightgoldenrodyellow lightgr[ae]y lightgreen lightpink
+  lightsalmon lightseagreen lightskyblue lightslategr[ae]y lightsteelblue lightyellow lime limegreen linen
+  magenta maroon mediumaquamarine mediumblue mediumorchid mediumpurple mediumseagreen mediumslateblue
+  mediumspringgreen mediumturquoise mediumvioletred midnightblue mintcream mistyrose moccasin navajowhite
+  navy oldlace olive olivedrab orange orangered orchid palegoldenrod palegreen paleturquoise palevioletred
+  papayawhip peachpuff peru pink plum powderblue purple rebeccapurple red rosybrown royalblue saddlebrown
+  salmon sandybrown seagreen seashell sienna silver skyblue slateblue slategr[ae]y snow springgreen steelblue
+  tan teal thistle tomato turquoise violet wheat white whitesmoke yellow yellowgreen
+`
+    .trim()
+    .split(/\s+/)
+    .join('|')})(?![\\w./-])`,
+  'i',
+);
+const TAKES_COLOR = /^--|(color|shadow|fill|stroke)$|^(background|border|outline|text-?decoration|column-?rule)/i;
+
+/** Each name and value set in a stylesheet, or in a component's props, objects and constants. */
+function settings(file, code) {
+  if (file.endsWith('.css')) {
+    const rules = code.replace(/\/\*.*?\*\//gs, '').matchAll(/([\w-]+)\s*:([^;{}]*)/g);
+    return [...rules].map(([, name, value]) => [name, value]);
+  }
+  const found = [];
+  const visit = (node, name) => {
+    if (ts.isStringLiteral(node) || ts.isTemplateLiteralToken(node)) found.push([name, node.text]);
+    if (ts.isNumericLiteral(node)) found.push([name, `${node.text}px`]);
+    if (ts.isPropertyAssignment(node) || ts.isJsxAttribute(node) || ts.isVariableDeclaration(node)) {
+      const set = node.name.getText().replace(/['"]/g, '');
+      if (node.initializer) visit(node.initializer, set);
+    } else if (ts.isConditionalExpression(node)) {
+      // What is compared is not what is set.
+      for (const value of [node.whenTrue, node.whenFalse]) visit(value, name);
+    } else ts.forEachChild(node, (child) => visit(child, name));
+  };
+  visit(ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true), '');
+  return found;
+}
+
+/** Whether any shadow in the list has a blur, which is its third length. */
+function blurred(shadows) {
+  const layers = shadows.replace(/\([^()]*\)/g, '').split(',');
+  return layers.some((layer) => parseFloat(layer.match(/(?<![\w#.-])-?[\d.]+\w*/g)?.[2] ?? '0') > 0);
+}
+
 /** What a new app's interface code breaks in DESIGN.md. */
 function designProblems(file, code) {
   const problems = [];
   const colors = /#[\da-f]{3,8}\b|\b(rgb|hsl|oklch|oklab|lab|lch|color)a?\(|light-dark\(/i;
-  if (!file.endsWith('tokens.css') && colors.test(code)) problems.push('color outside tokens.css');
+  const set = settings(file, code);
+  const named = set.some(([name, value]) => TAKES_COLOR.test(name) && NAMED.test(value));
+  if (!file.endsWith('tokens.css') && (named || colors.test(code))) problems.push('color outside tokens.css');
   if (/gradient\(/.test(code)) problems.push('gradient');
-  if (/backdrop-filter|blur\(|text-shadow/.test(code)) problems.push('blur or glow');
-  for (const [, size, unit] of code.matchAll(/font(?:-size)?:[^;]*?([\d.]+)(px|r?em)/g)) {
+  const glows = set.some(([name, value]) => /shadow$/i.test(name) && blurred(value));
+  if (glows || /backdrop-filter|blur\(|text-shadow/.test(code)) problems.push('blur or glow');
+  for (const [name, value] of set) {
+    const [, size, unit] = (/font(-?size)?$/i.test(name) && value.match(/([\d.]+)(px|r?em)/)) || [];
     if (Number(size) * (unit === 'px' ? 1 : 16) < 13) problems.push('text under 13px');
   }
   return problems;
@@ -176,6 +234,40 @@ test('the design check catches each banned thing', () => {
   expect(found('a { font-size: 0.75rem; }')).toEqual(['text under 13px']);
   expect(found('a { font: 12px/1.4 system-ui; }')).toEqual(['text under 13px']);
   expect(found('a { color: var(--ink); font-size: 0.875rem; }')).toEqual([]);
+});
+
+const DESIGN_BREAKS = [
+  ['style.css', 'a { box-shadow: 0 0 8px var(--ink); }', 'blur or glow'],
+  ['style.css', 'a { box-shadow: 0 0 0 3px var(--paper), inset 0 2px 0.5rem var(--ink); }', 'blur or glow'],
+  ['New.tsx', "<p style={{ boxShadow: '0 0 8px var(--ink)' }} />", 'blur or glow'],
+  ['style.css', 'a { color: red; }', 'color outside tokens.css'],
+  ['style.css', 'a { border: 1px solid RebeccaPurple; }', 'color outside tokens.css'],
+  ['style.css', 'a { --accent: tomato; }', 'color outside tokens.css'],
+  ['New.tsx', "<p style={{ color: on ? 'var(--ink)' : 'red' }} />", 'color outside tokens.css'],
+  ['New.tsx', '<path fill="red" />', 'color outside tokens.css'],
+  ['New.tsx', '<p style={{ fontSize: 12 }} />', 'text under 13px'],
+  ['New.tsx', "<p style={{ fontSize: big ? '1rem' : '0.75rem' }} />", 'text under 13px'],
+];
+for (const [file, code, problem] of DESIGN_BREAKS) {
+  test(`the design check catches ${problem} in ${code}`, () => {
+    expect(designProblems(file, code)).toEqual([problem]);
+  });
+}
+
+test('the design check accepts hard shadows, color keywords, and color words that are not colors', () => {
+  for (const [file, code] of [
+    ['style.css', 'a { box-shadow: 0 0 0 3px var(--paper), 0 2px var(--ink); }'],
+    ['style.css', 'a { color: inherit; background: transparent; outline-color: currentColor; }'],
+    ['style.css', '/* One color: black */ .red:hover .tan { color: var(--red); background: none; }'],
+    ['tokens.css', ':root { --ink: black; }'],
+    ['New.tsx', '<p title="Color: red" className="red">Color: red</p>'],
+    ['New.tsx', '<path stroke="currentColor" className="red" />'],
+    ['New.tsx', "const names = { red: 'Red wine', title: 'red', color: 'watch' };"],
+    ['New.tsx', "<p style={{ color: kind === 'red' ? 'inherit' : 'var(--ink)' }} />"],
+    ['New.tsx', '<p style={{ fontSize: count > 5 ? 20 : 14, flexGrow: 1 }} />'],
+  ]) {
+    expect(designProblems(file, code), code).toEqual([]);
+  }
 });
 
 test('new apps follow DESIGN.md', () => {

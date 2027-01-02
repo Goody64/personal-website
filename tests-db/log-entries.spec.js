@@ -1,36 +1,21 @@
 // Life log v2: the calendar, logging, editing and undo, against the local test database.
 // Everything happens in 2031, so entries made by hand in the test database stay out of the way.
-import { test as base, expect } from '../tests/helpers.js';
-import { signIn } from './log-helpers.js';
+import { expect } from '../tests/helpers.js';
+import {
+  DAY,
+  button,
+  loseAnswers,
+  message,
+  movie,
+  openEntry,
+  openLog,
+  saved,
+  signIn,
+  startLogging,
+  submit,
+  test,
+} from './log-helpers.js';
 import { OWNER, change } from './sql.js';
-
-const DAY = '2031-03-10';
-const tidy = () => change(`DELETE FROM entries WHERE user_id = '${OWNER}' AND date >= '2031-01-01';`);
-
-const test = base.extend({
-  /** Adds entries. Every entry from 2031 on is removed after the test. */
-  // eslint-disable-next-line no-empty-pattern -- Playwright requires the braces
-  add: async ({}, use) => {
-    tidy();
-    await use((type, title, details = {}, date = DAY) => {
-      const json = JSON.stringify(details);
-      change(`INSERT INTO entries (user_id, type, title, date, details)
-        VALUES ('${OWNER}', '${type}', '${title}', '${date}', '${json}');`);
-    });
-    tidy();
-  },
-});
-
-/** Every entry from 2031 on that is not deleted. */
-const saved = () =>
-  JSON.parse(
-    change(`SELECT coalesce(json_agg(e ORDER BY title, details->>'episode'), '[]') FROM entries e
-      WHERE user_id = '${OWNER}' AND date >= '2031-01-01' AND deleted_at IS NULL;`).join(''),
-  );
-const button = (page, name) => page.getByRole('button', { name, exact: typeof name === 'string' });
-const openLog = (page) => button(page, 'Log').click();
-const submit = (page) => page.getByRole('dialog').getByRole('button', { name: 'Log', exact: true }).click();
-const message = (page) => page.getByRole('main').getByRole('status');
 
 test('the month says how much each day holds, and picking a day shows it', async ({ page, add }) => {
   add('movie', 'The Long Orbit');
@@ -82,6 +67,7 @@ test('tapping the next episode twice logs two episodes, even if suggestions cann
   await next.click();
   await button(page, /Log season 2, episode 6/).click();
   await expect(button(page, /Log season 2, episode 7/)).toBeVisible();
+  await expect(message(page)).toContainText('episode 6');
   expect(saved().map((e) => e.details.episode)).toEqual([4, 5, 6]);
 });
 
@@ -144,26 +130,6 @@ test('deleting can be undone', async ({ page, add }) => {
   expect(saved()).toHaveLength(1);
 });
 
-test('a save whose answer is lost keeps the form, and trying again does not double it', async ({ page, add }) => {
-  void add;
-  await signIn(page, { day: DAY });
-  await openLog(page);
-  await page.locator('.activities').getByRole('button', { name: 'Movie' }).click();
-  await page.getByRole('combobox', { name: 'Movie' }).fill('The Long Orbit');
-  await page.route('**/rest/v1/entries*', async (route) => {
-    if (route.request().method() !== 'POST') return route.fallback();
-    await route.fetch();
-    return route.abort();
-  });
-  await submit(page);
-  await expect(page.getByRole('alert')).toContainText('Not saved');
-  await expect(page.getByRole('combobox', { name: 'Movie' })).toHaveValue('The Long Orbit');
-  await page.unroute('**/rest/v1/entries*');
-  await submit(page);
-  await expect(page.getByRole('listitem')).toHaveText(/The Long Orbit/);
-  expect(saved()).toHaveLength(1);
-});
-
 for (const [choice, kept] of [
   ['Save mine instead', 'Mine'],
   ['Keep that version', 'Theirs'],
@@ -216,35 +182,6 @@ test('a tab left open overnight moves to the new day', async ({ page, add }) => 
   await expect(today).toHaveAttribute('aria-pressed', 'true');
 });
 
-/** Lets one kind of request reach the database, but loses the answer. */
-const loseAnswers = (page, method) =>
-  page.route('**/rest/v1/entries*', async (route) => {
-    if (route.request().method() !== method) return route.fallback();
-    await route.fetch();
-    return route.abort();
-  });
-const startLogging = async (page, activity) => {
-  await openLog(page);
-  await page.locator('.activities').getByRole('button', { name: activity, exact: true }).click();
-};
-const movie = (page) => page.getByRole('combobox', { name: 'Movie' });
-const openEntry = (page) => page.getByRole('listitem').getByRole('button').click();
-
-test('correcting the form after a lost answer leaves one entry, with the correction', async ({ page, add }) => {
-  void add;
-  await signIn(page, { day: DAY });
-  await startLogging(page, 'Movie');
-  await movie(page).fill('The Long Orbti');
-  await loseAnswers(page, 'POST');
-  await submit(page);
-  await expect(page.getByRole('alert')).toContainText('Not saved');
-  await page.unroute('**/rest/v1/entries*');
-  await movie(page).fill('The Long Orbit');
-  await submit(page);
-  await expect(page.getByRole('listitem')).toHaveText(/The Long Orbit/);
-  expect(saved()).toMatchObject([{ title: 'The Long Orbit' }]);
-});
-
 test('a form cannot be closed while it is saving, so a failure is always seen', async ({ page, add }) => {
   void add;
   await signIn(page, { day: DAY });
@@ -262,8 +199,8 @@ test('a form cannot be closed while it is saving, so a failure is always seen', 
   await expect(button(page, 'Cancel')).toBeDisabled();
   for (let i = 0; i < 3; i++) await page.keyboard.press('Escape');
   fail();
-  await expect(page.getByRole('alert')).toContainText('Not saved');
-  await expect(movie(page)).toHaveValue('The Long Orbit');
+  await expect(message(page)).toContainText('Not saved yet');
+  await expect(page.getByRole('listitem')).toContainText('The Long Orbit');
 });
 
 test('pressing Escape again and again never throws away typed text unasked', async ({ page, add }) => {
@@ -446,28 +383,6 @@ test('clearing a typed name lets the fallback name the entry', async ({ page, ad
   expect(saved()).toMatchObject([{ title: 'Sample Noodle Bar', details: { description: '' } }]);
 });
 
-test('closing after a lost answer and logging the same again leaves one entry', async ({ page, add }) => {
-  void add;
-  const logNote = async () => {
-    await startLogging(page, 'Note');
-    await page.getByLabel('Title').fill('Once');
-    await submit(page);
-  };
-  await signIn(page, { day: DAY });
-  await loseAnswers(page, 'POST');
-  await logNote();
-  await expect(page.getByRole('alert')).toContainText('Not saved');
-  page.once('dialog', (dialog) => dialog.accept());
-  await button(page, 'Cancel').click();
-  await page.unroute('**/rest/v1/entries*');
-  await logNote();
-  await expect(page.getByRole('listitem')).toHaveText(/Once/);
-  expect(saved()).toHaveLength(1);
-  await logNote(); // once it is on screen, the same again is a second one
-  await expect(page.getByRole('listitem')).toHaveCount(2);
-  expect(saved()).toHaveLength(2);
-});
-
 test('correcting an edit whose answer was lost is not blamed on another device', async ({ page, add }) => {
   add('meal', 'Meal', { description: null });
   await signIn(page, { day: DAY });
@@ -481,54 +396,4 @@ test('correcting an edit whose answer was lost is not blamed on another device',
   await button(page, 'Save').click();
   await expect(page.getByRole('listitem')).toContainText('Louder');
   expect(saved()).toMatchObject([{ notes: 'Louder', details: { description: null } }]);
-});
-
-test('a save that hangs gives up and keeps the form', async ({ page, add }) => {
-  test.slow(); // it waits 15 seconds
-  void add;
-  await signIn(page, { day: DAY });
-  await startLogging(page, 'Movie');
-  await movie(page).fill('The Long Orbit');
-  await page.route('**/rest/v1/entries*', (route) =>
-    route.request().method() === 'POST' ? undefined : route.fallback(),
-  );
-  await submit(page);
-  await expect(page.getByRole('alert')).toContainText('Not saved', { timeout: 20_000 });
-  await expect(movie(page)).toHaveValue('The Long Orbit');
-});
-
-test('a lost one-tap episode logged again through the form is not doubled', async ({ page, add }) => {
-  add('tv', 'Harbor Lights', { season: 2, episode: 4 }, '2031-03-09');
-  await signIn(page, { day: DAY });
-  await loseAnswers(page, 'POST');
-  await button(page, /Log season 2, episode 5/).click();
-  await expect(message(page)).toContainText('Not saved');
-  await page.unroute('**/rest/v1/entries*');
-  await openLog(page);
-  await page.getByRole('dialog').getByRole('listitem').first().getByRole('button').click();
-  await submit(page);
-  await expect(page.getByRole('listitem')).toContainText('episode 5');
-  expect(saved().map((e) => e.details.episode)).toEqual([4, 5]);
-});
-
-test('once a lost entry shows in the month, the same again is a second one', async ({ page, add }) => {
-  void add;
-  const logNote = async () => {
-    await startLogging(page, 'Note');
-    await page.getByLabel('Title').fill('Twice');
-    await submit(page);
-  };
-  await signIn(page, { day: DAY });
-  await loseAnswers(page, 'POST');
-  await logNote();
-  await expect(page.getByRole('alert')).toContainText('Not saved');
-  page.once('dialog', (dialog) => dialog.accept());
-  await button(page, 'Cancel').click();
-  await page.unroute('**/rest/v1/entries*');
-  await button(page, 'Next month').click();
-  await button(page, 'Previous month').click();
-  await button(page, /March 10, 1 entry/).click();
-  await logNote();
-  await expect(page.getByRole('listitem')).toHaveCount(2);
-  expect(saved()).toHaveLength(2);
 });

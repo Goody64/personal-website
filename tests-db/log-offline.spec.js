@@ -1,0 +1,252 @@
+// Life log v2 without a connection: new entries wait on the device and send themselves, once each.
+import { expect } from '../tests/helpers.js';
+import {
+  DAY,
+  button,
+  loseAnswers,
+  message,
+  movie,
+  openEntry,
+  openLog,
+  saved,
+  signIn,
+  startLogging,
+  submit,
+  test,
+} from './log-helpers.js';
+import { OWNER, change } from './sql.js';
+
+const WAITING = 'Not saved yet';
+const entry = (page) => page.getByRole('main').getByRole('listitem');
+const stopSaves = (page) =>
+  page.route('**/rest/v1/entries*', (route) => (route.request().method() === 'GET' ? route.fallback() : route.abort()));
+/** Lets requests through again, and tells the app the connection is back. */
+const reconnect = async (page) => {
+  await page.unroute('**/rest/v1/entries*');
+  await page.evaluate(() => dispatchEvent(new Event('online')));
+};
+const logMovie = async (page, title) => {
+  await startLogging(page, 'Movie');
+  await movie(page).fill(title);
+  await submit(page);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+};
+
+test('entries logged without a connection wait, then send themselves', async ({ page, context, add }) => {
+  add('tv', 'Harbor Lights', { season: 2, episode: 4 }, '2031-03-09');
+  await signIn(page, { day: DAY });
+  await expect(button(page, /Log season 2, episode 5/)).toBeVisible();
+  await context.setOffline(true);
+  await button(page, /Log season 2, episode 5/).click();
+  await button(page, /Log season 2, episode 6/).click();
+  await expect(entry(page)).toContainText('episodes 5 and 6');
+  await expect(entry(page)).toContainText(WAITING);
+  await expect(button(page, /March 10, 2 entries/)).toBeVisible();
+  await expect(page.getByText('2 entries not saved yet')).toBeVisible();
+  expect(saved()).toHaveLength(1);
+  await context.setOffline(false);
+  await expect(page.getByText(WAITING)).toHaveCount(0);
+  await expect(entry(page)).toContainText('episodes 5 and 6');
+  expect(saved().map((e) => e.details.episode)).toEqual([4, 5, 6]);
+});
+
+test('a waiting entry survives closing the page', async ({ page, add }) => {
+  void add;
+  await signIn(page, { day: DAY });
+  await stopSaves(page);
+  await logMovie(page, 'The Long Orbit');
+  await page.reload();
+  await expect(entry(page)).toContainText(WAITING);
+  expect(saved()).toEqual([]);
+  await page.unroute('**/rest/v1/entries*');
+  await page.reload();
+  await expect(entry(page)).toHaveText(/The Long Orbit/);
+  await expect(page.getByText(WAITING)).toHaveCount(0);
+  expect(saved()).toHaveLength(1);
+});
+
+test('a save whose answer is lost is not doubled when it is sent again', async ({ page, add }) => {
+  void add;
+  await signIn(page, { day: DAY });
+  await loseAnswers(page, 'POST');
+  await logMovie(page, 'The Long Orbit');
+  await expect(entry(page)).toContainText(WAITING);
+  await reconnect(page);
+  await expect(page.getByText(WAITING)).toHaveCount(0);
+  await expect(entry(page)).toHaveCount(1);
+  expect(saved()).toHaveLength(1);
+});
+
+test('correcting a waiting entry leaves one, with the correction', async ({ page, add }) => {
+  void add;
+  await signIn(page, { day: DAY });
+  await loseAnswers(page, 'POST');
+  await logMovie(page, 'The Long Orbti');
+  await openEntry(page);
+  await movie(page).fill('The Long Orbit');
+  await page.getByLabel('Notes').fill('Fixed');
+  await button(page, 'Save').click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(entry(page)).toContainText('The Long Orbit');
+  await reconnect(page);
+  await expect(page.getByText(WAITING)).toHaveCount(0);
+  await expect(entry(page)).toContainText('Fixed');
+  expect(saved()).toMatchObject([{ title: 'The Long Orbit', notes: 'Fixed' }]);
+});
+
+test('a waiting entry can be deleted, and that can be undone', async ({ page, add }) => {
+  void add;
+  await signIn(page, { day: DAY });
+  await loseAnswers(page, 'POST'); // it is in the database, though the app cannot know
+  await logMovie(page, 'The Long Orbit');
+  await page.unroute('**/rest/v1/entries*');
+  await stopSaves(page);
+  await openEntry(page);
+  await button(page, 'Delete').click();
+  await expect(page.getByText('Nothing logged.')).toBeVisible();
+  await reconnect(page);
+  await expect.poll(() => saved().length).toBe(0);
+  await button(page, 'Undo').click();
+  await expect(entry(page)).toContainText('The Long Orbit');
+  await expect(page.getByText(WAITING)).toHaveCount(0);
+  expect(saved()).toHaveLength(1);
+});
+
+test('a correction never overwrites a change from another device: both are kept', async ({ page, add }) => {
+  void add;
+  await signIn(page, { day: DAY });
+  await loseAnswers(page, 'POST');
+  await logMovie(page, 'First');
+  await openEntry(page);
+  await movie(page).fill('Mine');
+  await button(page, 'Save').click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(entry(page)).toContainText('Mine');
+  change(`UPDATE entries SET title = 'Theirs' WHERE user_id = '${OWNER}' AND title = 'First';`);
+  await reconnect(page);
+  await expect.poll(() => saved().map((e) => e.title)).toEqual(['Mine', 'Theirs']);
+  await expect(entry(page)).toHaveCount(2);
+  await expect(page.getByText(WAITING)).toHaveCount(0);
+});
+
+test('two tabs send a waiting entry once, and a deleted one stays deleted', async ({ page, context, add }) => {
+  void add;
+  await signIn(page, { day: DAY });
+  await stopSaves(page);
+  await logMovie(page, 'The Long Orbit');
+  const other = await context.newPage();
+  await other.goto(`/log/#${DAY}`);
+  await expect(other.getByRole('main').getByRole('listitem')).toHaveText(/The Long Orbit/);
+  await reconnect(page);
+  await expect(page.getByText(WAITING)).toHaveCount(0);
+  await expect(other.getByText(WAITING)).toHaveCount(0);
+  await openEntry(page);
+  await button(page, 'Delete').click();
+  await expect(message(page)).toContainText('Deleted');
+  await other.evaluate(() => dispatchEvent(new Event('online')));
+  await expect(other.getByText('Nothing logged.')).toBeVisible();
+  expect(saved()).toEqual([]);
+});
+
+test('a save that hangs gives up, and the entry waits', async ({ page, add }) => {
+  test.slow(); // it waits 15 seconds
+  void add;
+  await signIn(page, { day: DAY });
+  await page.route('**/rest/v1/entries*', (route) =>
+    route.request().method() === 'POST' ? undefined : route.fallback(),
+  );
+  await startLogging(page, 'Movie');
+  await movie(page).fill('The Long Orbit');
+  await submit(page);
+  await expect(entry(page)).toContainText(WAITING, { timeout: 20_000 });
+});
+
+test('an entry the database refuses stays in the form and does not wait', async ({ page, add }) => {
+  void add;
+  await signIn(page, { day: DAY });
+  await page.route('**/rest/v1/entries*', (route) =>
+    route.request().method() === 'POST'
+      ? route.fulfill({ status: 400, json: { code: '23514', message: 'refused' } })
+      : route.fallback(),
+  );
+  await startLogging(page, 'Movie');
+  await movie(page).fill('The Long Orbit');
+  await submit(page);
+  await expect(page.getByRole('alert')).toContainText('could not be saved');
+  await expect(movie(page)).toHaveValue('The Long Orbit');
+  await expect(page.getByText(WAITING)).toHaveCount(0);
+});
+
+test('waiting entries show, and more can be logged, when the month cannot load', async ({ page, add }) => {
+  void add;
+  test.slow(); // failed loads are tried again for several seconds
+  await signIn(page, { day: DAY });
+  await expect(page.getByText('Nothing logged.')).toBeVisible();
+  await page.route('**/rest/v1/entries*', (route) => route.abort());
+  await logMovie(page, 'The Long Orbit');
+  await page.reload();
+  await expect(page.getByRole('alert')).toContainText('could not be loaded', { timeout: 20_000 });
+  await expect(entry(page)).toContainText('The Long Orbit');
+  await openLog(page);
+  await page.locator('.activities').getByRole('button', { name: 'Note', exact: true }).click();
+  await page.getByLabel('Title').fill('Another');
+  await submit(page);
+  await expect(entry(page)).toHaveCount(2);
+  await reconnect(page);
+  await expect(page.getByText(WAITING)).toHaveCount(0);
+  await expect(page.getByRole('alert')).toHaveCount(0, { timeout: 20_000 });
+  expect(saved()).toHaveLength(2);
+});
+
+test('signing out asks first, keeps waiting entries, and sends them after signing in', async ({ page, add }) => {
+  void add;
+  await signIn(page, { day: DAY });
+  await stopSaves(page);
+  await logMovie(page, 'The Long Orbit');
+  page.once('dialog', (dialog) => dialog.dismiss());
+  await button(page, 'Sign out').click();
+  await expect(entry(page)).toBeVisible();
+  let asked = '';
+  page.once('dialog', (dialog) => {
+    asked = dialog.message();
+    return dialog.accept();
+  });
+  await button(page, 'Sign out').click();
+  await expect(page.getByLabel('Email')).toBeVisible();
+  expect(asked).toContain('1 entry');
+  await page.unroute('**/rest/v1/entries*');
+  await signIn(page, { day: DAY });
+  await expect(entry(page)).toHaveText(/The Long Orbit/);
+  await expect.poll(() => saved().length).toBe(1);
+});
+
+test('an edit whose answer was lost is not blamed on another device after reopening it', async ({ page, add }) => {
+  add('movie', 'The Long Orbit');
+  await signIn(page, { day: DAY });
+  await openEntry(page);
+  await page.getByLabel('Notes').fill('Loud');
+  await loseAnswers(page, 'PATCH');
+  await button(page, 'Save').click();
+  await expect(page.getByRole('alert')).toContainText('Not saved');
+  page.once('dialog', (dialog) => dialog.accept());
+  await button(page, 'Cancel').click();
+  await page.unroute('**/rest/v1/entries*');
+  await openEntry(page);
+  await page.getByLabel('Notes').fill('Louder');
+  await button(page, 'Save').click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(saved()).toMatchObject([{ notes: 'Louder' }]);
+});
+
+test('undo still works once a waiting entry has been sent', async ({ page, add }) => {
+  void add;
+  await signIn(page, { day: DAY });
+  await stopSaves(page);
+  await logMovie(page, 'The Long Orbit');
+  await expect(message(page)).toContainText(WAITING);
+  await reconnect(page);
+  await expect(message(page)).toContainText('Logged The Long Orbit');
+  await button(page, 'Undo').click();
+  await expect(page.getByText('Nothing logged.')).toBeVisible();
+  await expect.poll(() => saved().length).toBe(0);
+});
