@@ -28,7 +28,8 @@ const everyEntry = (db: Db, userId: string) =>
     const rows = new Map(saved.map((row) => [row.id, row]));
     const here = items.flatMap((item) => versions(item, rows.get(item.entry.id)));
     items.forEach(({ entry }) => rows.delete(entry.id));
-    const time = (entry: Exported) => `${entry.date} ${entry.start_time ?? '~'} ${entry.created_at ?? '~'}`; // unknown comes last
+    const time = (entry: Exported) =>
+      `${entry.date} ${entry.start_time?.slice(0, 5) ?? '~'} ${entry.created_at ?? '~'}`; // unknown comes last
     return [...rows.values(), ...here].sort((a, b) => Number(time(a) > time(b)) - Number(time(a) < time(b)));
   });
 

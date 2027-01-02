@@ -2,7 +2,7 @@
 import { readFile } from 'node:fs/promises';
 import { expect } from '../tests/helpers.js';
 import { DAY, button, loseAnswers, movie, openEntry, signIn, startLogging, submit, test } from './log-helpers.js';
-import { OWNER, change } from './sql.js';
+import { OTHER, OWNER, change } from './sql.js';
 
 async function exported(page) {
   const [download] = await Promise.all([page.waitForEvent('download'), button(page, 'Export').click()]);
@@ -52,13 +52,15 @@ test('Export gets past the most rows the database returns at once', async ({ pag
 });
 
 test('Export includes entries that are only on this device, and says which', async ({ page, add }) => {
-  add('book', 'Winter Almanac', {}, '2031-01-20');
+  add('book', 'Winter Almanac');
+  change(`UPDATE entries SET start_time = '20:15' WHERE title = 'Winter Almanac' AND user_id = '${OWNER}';`);
   await page.route('**/rest/v1/entries*', (route) =>
     route.request().method() === 'POST' ? route.fulfill({ status: 400, json: { message: 'No' } }) : route.fallback(),
   );
   await signIn(page, { day: DAY });
   await startLogging(page, 'Movie');
   await movie(page).fill('Paper Planets');
+  await page.getByLabel('Time', { exact: true }).fill('20:15');
   await submit(page);
   await expect(page.getByText('1 entry not saved yet')).toBeVisible();
   const [almanac, planets] = await exported(page);
@@ -136,4 +138,21 @@ test('Export keeps what another device made of an entry that was deleted here', 
   expect(await exported(page)).toEqual([]);
   change(`UPDATE entries SET title = 'Theirs' WHERE user_id = '${OWNER}' AND title = 'First';`);
   expect(await exported(page)).toEqual([expect.objectContaining({ title: 'Theirs' })]);
+});
+
+test('Export stops when someone else signs in meanwhile', async ({ page, add }) => {
+  add('book', 'Winter Almanac');
+  await signIn(page, { day: DAY });
+  const downloads = [];
+  page.on('download', (download) => downloads.push(download));
+  await page.route(/entries\?.*order=id\.asc/, async (route) => {
+    await page.evaluate((id) => {
+      const session = JSON.parse(localStorage.getItem('log-auth'));
+      localStorage.setItem('log-auth', JSON.stringify({ ...session, user: { ...session.user, id } }));
+    }, OTHER);
+    await route.continue();
+  });
+  await button(page, 'Export').click();
+  await expect(page.getByText('Not exported')).toBeVisible();
+  expect(downloads).toEqual([]);
 });
