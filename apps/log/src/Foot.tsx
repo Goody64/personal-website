@@ -38,6 +38,16 @@ function NotSaved({ waiting }: { waiting: Entry[] }) {
 export function Foot({ log, children }: { log: Log; children?: ReactNode }) {
   return (
     <div className="foot">
+      <div className="message" role="status">
+        {log.isOld && (
+          <>
+            <span>Could not refresh, so this may be out of date.</span>
+            <button type="button" onClick={log.retry}>
+              Refresh
+            </button>
+          </>
+        )}
+      </div>
       <NotSaved waiting={log.waiting} />
       <Message notice={log.notice} />
       {children}

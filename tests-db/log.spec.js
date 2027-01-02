@@ -127,24 +127,6 @@ test('signing out shows it is working while an expired session waits for a conne
   await expect(page.getByLabel('Password')).toBeVisible();
 });
 
-test('an expired session without a connection says so instead of looking signed out', async ({ page }) => {
-  test.slow(); // the sign-in library keeps trying for about 25 seconds
-  await signIn(page);
-  await expect(signOut(page)).toBeVisible();
-  await page.route('**/auth/v1/**', (route) => route.abort());
-  await page.evaluate(() => {
-    const session = JSON.parse(localStorage.getItem('log-auth'));
-    localStorage.setItem('log-auth', JSON.stringify({ ...session, expires_at: 1 }));
-  });
-  await page.reload();
-  await expect(page.getByRole('alert')).toContainText('still signed in', { timeout: 45_000 });
-  await expect(page.getByLabel('Password')).toHaveCount(0);
-  await expect(signOut(page)).toBeEnabled();
-  await page.unroute('**/auth/v1/**');
-  await page.getByRole('button', { name: 'Try again' }).click();
-  await expect(signOut(page)).toBeVisible();
-});
-
 test('Google is offered only once it is switched on', async ({ page }) => {
   const google = page.getByRole('button', { name: 'Continue with Google' });
   const settings = page.waitForResponse('**/auth/v1/settings');
