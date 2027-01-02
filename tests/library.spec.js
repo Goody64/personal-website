@@ -49,6 +49,7 @@ test('totals read naturally for each activity', () => {
   expect(both('tv', { season: 2 }, { season: '' })).toBe('2 episodes, 1 this year, 2 seasons');
   expect(both('sports', {}, {})).toBe('2 events, 1 this year, 2 watched');
   expect(both('work', { subtype: 'Coding' }, {})).toBe('2 sessions, 1 this year, Coding 1, Other 1');
+  expect(both('work', { subtype: 'Coding' }, { subtype: ' coding' })).toBe('2 sessions, 1 this year, Coding 2');
   expect(both('game', { repeat: 0 }, { duration: 0 })).toBe('2 sessions, 1 this year');
   expect(totals('constructor', [entry('constructor', 'x')], '2026')).toBe('1 entry');
   expect(totals('golf', [entry('golf', 'x')], '2026')).toBe('1 round');

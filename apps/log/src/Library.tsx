@@ -1,11 +1,11 @@
 import { memo, useDeferredValue, useEffect, useMemo, useState, type ReactNode, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
-import { ACTIVITIES, activityOf, describe } from './activities';
+import { ACTIVITIES, activityOf, describe, keyOf } from './activities';
 import { dateOf } from './day';
 import { DayList, NotSaved } from './DayList';
 import type { Entry } from './db';
 import { Foot } from './Foot';
-import { counted, groupsOf, keyOf, search, totals, type Group } from './groups';
+import { counted, groupsOf, search, totals, type Group } from './groups';
 import { linkTo, type Place } from './place';
 import type { Log } from './useLog';
 

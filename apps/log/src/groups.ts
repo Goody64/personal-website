@@ -1,14 +1,8 @@
 // How the library groups and totals entries, and what search finds.
-import { activityOf, describe, isBlank } from './activities';
+import { activityOf, describe, isBlank, keyOf, straight } from './activities';
 import type { Entry } from './db';
 
 export type Group = { key: string; name: string; entries: Entry[] };
-
-/** Phones type a curly apostrophe. */
-const straight = (text: string) => text.replace(/[‘’]/g, "'");
-
-/** Names that differ only in case, spaces or the kind of apostrophe are the same. */
-export const keyOf = (name: string) => straight(name).trim().replace(/\s+/g, ' ').toLowerCase();
 
 /** An activity's entries by show, game, sport and so on. Newest first, if the entries are. */
 export function groupsOf(type: string, entries: Entry[]): Group[] {

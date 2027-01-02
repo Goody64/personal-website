@@ -49,15 +49,26 @@ function time(values: unknown[]) {
   if (!all) return '';
   return all < 60 ? `${all} min` : `${hours} ${hours === 1 ? 'hour' : 'hours'}`;
 }
+/** Phones type a curly apostrophe. */
+export const straight = (text: string) => text.replace(/[‘’]/g, "'");
+
+/** Names that differ only in case, spaces or the kind of apostrophe are the same. */
+export const keyOf = (name: string) => straight(name).trim().replace(/\s+/g, ' ').toLowerCase();
+
 /** How often each value comes up, such as "Coding 3, Email 1". */
 function tally(values: unknown[], count: number) {
-  const counts = new Map<string, number>();
+  const counts = new Map<string, { name: string; times: number }>();
   if (!values.length) return '';
   const blank = Array<string>(count - values.length).fill('Other');
-  for (const value of [...values, ...blank]) counts.set(String(value), (counts.get(String(value)) ?? 0) + 1);
-  return [...counts]
-    .sort(([, a], [, b]) => b - a)
-    .map(([value, count]) => `${value} ${count}`)
+  for (const value of [...values, ...blank]) {
+    const name = String(value).trim();
+    const found = counts.get(keyOf(name));
+    if (found) found.times++;
+    else counts.set(keyOf(name), { name, times: 1 });
+  }
+  return [...counts.values()]
+    .sort((a, b) => b.times - a.times)
+    .map(({ name, times }) => `${name} ${times}`)
     .join(', ');
 }
 /** An episode without a season counts as the first. */
