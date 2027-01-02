@@ -146,6 +146,19 @@ test('a session that was ended elsewhere leads to signing in and removes the cop
   await expect.poll(() => copies(page)).toEqual([]);
 });
 
+test('signing out in another tab signs this one out, even if the session still seems to be there', async ({
+  page,
+  add,
+}) => {
+  add('movie', 'The Long Orbit');
+  await signIn(page, { day: DAY });
+  await expect(button(page, /The Long Orbit/)).toBeVisible();
+  // How the sign-in library tells other tabs. Here the message arrives before the change in storage.
+  await page.evaluate(() => new BroadcastChannel('log-auth').postMessage({ event: 'SIGNED_OUT', session: null }));
+  await expect(page.getByLabel('Password')).toBeVisible();
+  await expect.poll(() => copyOf(page)).toBe('');
+});
+
 test('without a connection, nothing says the entries could not be loaded while the copy is read', async ({
   page,
   add,
