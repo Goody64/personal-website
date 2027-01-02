@@ -1,9 +1,10 @@
-// A month of entries, and every way to change them.
+// The entries on screen, and every way to change them.
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { describe } from './activities';
-import { dateOf, daysIn, localDay, monthOf } from './day';
+import { dateOf, localDay } from './day';
 import type { Db, Draft, Entry, Problem } from './db';
 import { draftOf, type NewEntry } from './entries';
+import { useLoaded, withAdded } from './loaded';
 import { shown, waitingList, type Waiting } from './waiting';
 
 /** A message about the last change. */
@@ -17,66 +18,8 @@ export type Notice = {
 export type Log = ReturnType<typeof useLog>;
 
 const idsOf = (entries: { id: string }[]) => entries.map(({ id }) => id);
-/** A month's entries with others put in, replacing older copies, in the order the database gives. */
-function withAdded(entries: Entry[], added: Entry[], month: string) {
-  const ids = new Set(idsOf(added));
-  const here = added.filter(({ date }) => monthOf(date) === month);
-  const time = (entry: Entry) => entry.start_time ?? '~'; // without a time comes last
-  return [...entries.filter(({ id }) => !ids.has(id)), ...here].sort(
-    (a, b) => Number(time(a) > time(b)) - Number(time(a) < time(b)),
-  );
-}
-
-/** Loads the month, and recent entries for suggestions. A higher version loads them again. */
-function useEntries(db: Db, month: string, version: number) {
-  const [loaded, setLoaded] = useState<{ month: string; entries: Entry[] | null }>();
-  const [recent, setRecent] = useState<Entry[]>([]);
-
-  useEffect(() => {
-    let current = true;
-    const first = `${month}-01`;
-    void db.entriesBetween(first, daysIn(month).at(-1) ?? first).then((entries) => {
-      // A month that is already on screen stays there when it cannot be loaded again.
-      if (current) setLoaded((before) => (!entries && before?.month === month ? before : { month, entries }));
-    });
-    return () => {
-      current = false;
-    };
-  }, [db, month, version]);
-
-  useEffect(() => {
-    let current = true;
-    void db.recentEntries().then((entries) => {
-      if (current && entries) setRecent(entries); // without them there are only fewer suggestions
-    });
-    return () => {
-      current = false;
-    };
-  }, [db, version]);
-
-  /** Shows an entry that was just saved, until they are loaded again. */
-  const put = useCallback((saved: Entry) => {
-    setRecent((before) => [saved, ...before.filter(({ id }) => id !== saved.id)]);
-    setLoaded((before) =>
-      before?.entries ? { ...before, entries: withAdded(before.entries, [saved], before.month) } : before,
-    );
-  }, []);
-
-  /** Takes deleted entries off the screen, until the rest is loaded again. */
-  const take = useCallback((ids: string[]) => {
-    const others = (entries: Entry[]) => entries.filter(({ id }) => !ids.includes(id));
-    setRecent(others);
-    setLoaded((before) => (before?.entries ? { ...before, entries: others(before.entries) } : before));
-  }, []);
-
-  return {
-    entries: loaded?.month === month ? loaded.entries : undefined,
-    recent,
-    put,
-    take,
-    forget: () => setLoaded(undefined),
-  };
-}
+/** What was just saved, before it is loaded again. Its version is older than any, so an edit looks at what is saved first. */
+const justSaved = (id: string, draft: Draft): Entry => ({ ...draftOf(draft), id, updated_at: '0001-01-01' });
 
 /** Sends now, when the connection or the person comes back, and now and then while entries wait. */
 function useSending(send: (isBack: boolean) => Promise<void>, waits: boolean) {
@@ -118,8 +61,8 @@ const NO_ROOM = 'Not saved: this device has no room left. Free some space and tr
 const SAVING = { text: 'Saving…' };
 
 /** The waiting list, and what it adds to and hides from what is loaded. Calls back with the deleted ones when some are off the list. */
-function useWaiting(db: Db, userId: string, put: (saved: Entry) => void, onGone: (deleted: string[]) => void) {
-  const list = useMemo(() => waitingList(db, userId, put), [db, userId, put]);
+function useWaiting(db: Db, userId: string, put: Parts['put'], onGone: (deleted: string[]) => void) {
+  const list = useMemo(() => waitingList(db, userId, (saved) => put(saved, true)), [db, userId, put]);
   const raw = useSyncExternalStore(list.subscribe, list.raw);
   useEffect(() => {
     const ids = () => {
@@ -137,13 +80,20 @@ function useWaiting(db: Db, userId: string, put: (saved: Entry) => void, onGone:
   return { list, ...useMemo(() => shown(raw), [raw]) };
 }
 
-type Parts = { db: Db; list: Waiting; setNotice: (notice: Notice) => void; reload: () => void };
+type Parts = {
+  db: Db;
+  list: Waiting;
+  setNotice: (notice: Notice) => void;
+  reload: () => void;
+  put: (saved: Entry, isNew?: boolean) => void;
+  take: (ids: string[]) => void;
+};
 
 type Change = {
   /** Changes the waiting list. */
   keep: () => void;
   /** The saved entries to change. */
-  ids: string[];
+  saved: NewEntry[];
   deleted: boolean;
   done: Notice;
   /** Starts over, if there was no room. */
@@ -151,9 +101,10 @@ type Change = {
 };
 
 /** Deleting and putting back, for saved entries and for ones that still wait. */
-function deleting({ db, list, setNotice, reload }: Parts) {
+function deleting({ db, list, setNotice, reload, put, take }: Parts) {
   /** Changes the waiting list, then the saved entries, and offers the same again for what failed. */
-  async function change({ keep, ids, deleted, done, again }: Change) {
+  async function change({ keep, saved, deleted, done, again }: Change) {
+    const ids = idsOf(saved);
     setNotice(SAVING);
     const fail = (text: string, run: () => void) =>
       setNotice({ text, failed: true, action: { label: 'Try again', run } });
@@ -163,8 +114,12 @@ function deleting({ db, list, setNotice, reload }: Parts) {
       return fail(NO_ROOM, again);
     }
     const problem = ids.length ? await db.setDeleted(ids, deleted) : null;
-    if (problem) fail(problem, () => void change({ keep: () => {}, ids, deleted, done, again }));
-    else setNotice(done);
+    if (problem) fail(problem, () => void change({ keep: () => {}, saved, deleted, done, again }));
+    else {
+      if (deleted) take(ids);
+      else saved.forEach((entry) => put(justSaved(entry.id, entry)));
+      setNotice(done);
+    }
     reload();
     await list.send();
   }
@@ -173,22 +128,34 @@ function deleting({ db, list, setNotice, reload }: Parts) {
     const entries = copies.map(list.current);
     const waited = entries.filter(({ id }) => list.has(id));
     let latest = waited; // another tab may have corrected them since
-    const saved = idsOf(entries.filter((entry) => !waited.includes(entry)));
+    const saved = entries.filter((entry) => !waited.includes(entry));
     // The database may have the old ids marked as deleted, so these get new ones.
     const putBack = () => list.add(latest.map((entry) => ({ ...draftOf(entry), id: crypto.randomUUID() })));
-    const undo = () =>
-      void change({ keep: putBack, ids: saved, deleted: false, done: { text: 'Put back' }, again: undo });
-    const take = () => {
+    const undo = () => void change({ keep: putBack, saved, deleted: false, done: { text: 'Put back' }, again: undo });
+    const takeOff = () => {
       latest = waited.map((entry) => list.remove(entry.id) ?? entry);
     };
     const done = { text, action: { label: 'Undo', run: undo } };
-    void change({ keep: take, ids: saved, deleted: true, done, again: () => remove(copies, text) });
+    void change({ keep: takeOff, saved, deleted: true, done, again: () => remove(copies, text) });
   };
 }
 
+/** Corrects a saved entry, and shows that at once. */
+async function changeSaved({ db, put }: Parts, failedEdits: Map<string, Draft[]>, entry: Entry, draft: Draft) {
+  const tried = failedEdits.get(entry.id) ?? [];
+  const problem = await db.changeEntry(entry, draft, [...tried, entry]);
+  if (typeof problem === 'string') failedEdits.set(entry.id, [...tried, draft]);
+  else if (!problem) {
+    failedEdits.delete(entry.id);
+    put(justSaved(entry.id, draft));
+  }
+  return problem;
+}
+
 /** Logging and correcting. Both return what went wrong, or null. Without a connection, new entries wait here. */
-function saving({ db, list, setNotice, reload }: Parts, failedEdits: Map<string, Draft[]>) {
-  const remove = deleting({ db, list, setNotice, reload });
+function saving(parts: Parts, failedEdits: Map<string, Draft[]>) {
+  const { list, setNotice, reload } = parts;
+  const remove = deleting(parts);
 
   async function add(drafts: Draft[]): Promise<string | null> {
     const adding = drafts.map((draft) => ({ ...draft, id: crypto.randomUUID() }));
@@ -230,18 +197,10 @@ function saving({ db, list, setNotice, reload }: Parts, failedEdits: Map<string,
     return REFUSED;
   }
 
-  async function changeSaved(entry: Entry, draft: Draft) {
-    const tried = failedEdits.get(entry.id) ?? [];
-    const problem = await db.changeEntry(entry, draft, [...tried, entry]);
-    if (typeof problem === 'string') failedEdits.set(entry.id, [...tried, draft]);
-    else if (!problem) failedEdits.delete(entry.id);
-    return problem;
-  }
-
   async function change(copy: Entry, draft: Draft): Promise<Problem | null> {
     const entry = list.current(copy);
     const waited = list.has(entry.id);
-    const problem = await (waited ? changeWaiting : changeSaved)(entry, draft);
+    const problem = await (waited ? changeWaiting(entry, draft) : changeSaved(parts, failedEdits, entry, draft));
     if (problem) return problem;
     const text = `Saved ${draft.title}`;
     const kept = { text: 'Kept your change on this device', whenSaved: { text, ids: [entry.id] } };
@@ -256,7 +215,7 @@ function saving({ db, list, setNotice, reload }: Parts, failedEdits: Map<string,
 export function useLog(db: Db, userId: string, month: string) {
   const [version, setVersion] = useState(0);
   const reload = useCallback(() => setVersion((v) => v + 1), []);
-  const { entries, recent, put, take, forget } = useEntries(db, month, version);
+  const { entries, recent, put, take, forget } = useLoaded(db, month, version);
   const onGone = useCallback((deleted: string[]) => (take(deleted), reload()), [take, reload]);
   const { list, waiting, removed } = useWaiting(db, userId, put, onGone);
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -269,18 +228,28 @@ export function useLog(db: Db, userId: string, month: string) {
   useSending(send, !!waiting.length || !!removed.length);
 
   const visible = (entry: Entry) => !removed.includes(entry.id);
+  const shownEntries = useMemo(
+    () =>
+      entries &&
+      withAdded(
+        entries.filter(({ id }) => !removed.includes(id)),
+        waiting,
+        month,
+      ),
+    [entries, removed, waiting, month],
+  );
   const waitingIds = idsOf(waiting);
   const { whenSaved } = notice ?? {};
   const isSaved = whenSaved && !whenSaved.ids.some((id) => waitingIds.includes(list.idOf(id)));
   return {
     /** Undefined while loading, null if it failed. */
-    entries: entries && withAdded(entries.filter(visible), waiting, month),
+    entries: shownEntries,
     /** The ones that are only on this device so far. */
     waiting,
     recent: [...waiting].reverse().concat(recent.filter((e) => visible(e) && !waitingIds.includes(e.id))),
     notice: notice && isSaved ? { ...notice, text: whenSaved.text } : notice,
     setNotice,
-    ...saving({ db, list, setNotice, reload }, failedEdits),
+    ...saving({ db, list, setNotice, reload, put, take }, failedEdits),
     reload,
     retry() {
       forget();

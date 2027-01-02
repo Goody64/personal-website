@@ -168,11 +168,88 @@ label {
   background: var(--other);
 }
 
+/* Screens */
+nav {
+  display: flex;
+  gap: 1.5rem;
+  max-width: 80rem;
+  margin: 0 auto;
+  padding: 0 1rem;
+}
+nav a,
+.library .bar a {
+  display: flex;
+  align-items: center;
+  min-height: 2.75rem;
+  color: var(--ink);
+  font-weight: 600;
+}
+nav a:not([aria-current]) {
+  color: var(--quiet);
+  text-decoration: none;
+}
+a.entry {
+  text-decoration: none;
+}
+a {
+  text-underline-offset: 0.2em;
+  touch-action: manipulation;
+}
+a:active {
+  opacity: 0.6;
+}
+@media (hover: hover) {
+  nav a:hover,
+  a.entry:hover {
+    text-decoration: underline;
+  }
+}
+
+/* Library */
+.library {
+  display: flex;
+  flex-direction: column;
+  max-width: 48rem;
+  min-height: calc(100dvh - 5.5rem);
+  margin: 0 auto;
+}
+.library .bar {
+  padding: 1rem 1rem 0.75rem;
+}
+.library .bar a {
+  flex: none;
+  max-width: 45%;
+}
+.library h1 {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.library section h2 {
+  padding: 1.5rem 1rem 0.5rem;
+  font-size: 1.125rem;
+}
+.library > p {
+  margin: 0;
+  padding: 0 1rem;
+}
+search {
+  display: block;
+  padding: 0 1rem 1rem;
+}
+.library .entries li {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 4.5rem;
+}
+.more {
+  align-self: center;
+  margin-top: 1rem;
+}
+
 /* Month */
 .calendar {
   display: flex;
   flex-direction: column;
-  min-height: 100dvh;
+  min-height: calc(100dvh - 2.75rem);
 }
 .month {
   padding: 1rem 0.5rem 0;
@@ -488,7 +565,7 @@ dialog .entries {
     grid-template-columns: minmax(0, 1.5fr) minmax(20rem, 1fr);
     gap: 2rem;
     max-width: 80rem;
-    min-height: calc(100dvh - 2.75rem);
+    min-height: calc(100dvh - 5.5rem);
     margin: 0 auto;
     padding: 0 1rem;
   }
@@ -498,7 +575,7 @@ dialog .entries {
   .on-day > h2 {
     padding: 1.5rem 0 1rem;
   }
-  .foot,
+  .calendar .foot,
   .on-day > p {
     padding-inline: 0;
   }

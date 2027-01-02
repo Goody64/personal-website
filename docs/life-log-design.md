@@ -60,6 +60,8 @@ React, TypeScript and Vite in `apps/log`.
 - The calendar keeps today's counts per day and episode grouping. The library keeps
   today's totals and last date for each activity.
 - One search covers every activity, including notes and places, and works on a phone.
+- The library and search load every entry and work on them in the browser, which stays
+  quick at 7,000 entries. If that gets slow, add a database view for totals and search.
 - New entries can always be added. Without a connection they wait in the browser,
   marked "not saved yet", and send themselves later, even after the page was closed. They
   can be edited and deleted while they wait. Each account has its own list, and signing
