@@ -47,7 +47,7 @@ function connect({ url, anonKey }: { url: string; anonKey: string }) {
       }
     },
 
-    /** Signs out on this device only. Works without a connection, because the session is removed first. */
+    /** Signs out on this device only. Works without a connection, but takes about 25 seconds if the session has expired. */
     async signOut() {
       await client.auth.signOut({ scope: 'local' });
     },

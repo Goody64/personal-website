@@ -64,8 +64,9 @@ database changes and spending still need a yes each time.
 1. Build life log v2 from `docs/life-log-design.md`. The table, import, app
    shell and password sign-in are built and tested locally (`apps/log`, not published).
    Google sign-in appears by itself once it is switched on in Supabase, which waits for
-   the owner. Next are the calendar and logging, after step 2. Use a pull request per
-   change.
+   the owner. Next are the calendar and logging, after step 2. That step also makes a
+   tab left open overnight move to the new day, and opening with an expired session and
+   no connection say so instead of looking signed out. Use a pull request per change.
 2. Pick a visual direction, then write `DESIGN.md` with shared colors, type and
    spacing, and a check for banned patterns. Needed before life log screens.
 3. Let Claude work unattended, in this order:

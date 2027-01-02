@@ -107,6 +107,9 @@ const IGNORED_ERRORS = {
   'ignored upload': 'async () => { await db.storage.from("photos").upload(name, file); };',
   'save in a group': 'async () => { await Promise.all(rows.map((r) => db.from("x").insert(r))); };',
   'save in a list': 'async () => { await Promise.all([db.from("x").insert(a), db.from("y").insert(b)]); };',
+  'table kept for later': 'async () => { const t = db.from("x"); await t.insert(row); };',
+  'query kept for later': 'async () => { const q = db.from("x").insert(row); await q; };',
+  'query assigned for later': 'async () => { let q; q = db.from("x").insert(row); await q; };',
   'optional call': 'async () => { await db?.from("x").insert(row); };',
   'ignored function call': 'async () => { await db.rpc("tidy"); };',
 };

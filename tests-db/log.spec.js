@@ -116,6 +116,18 @@ test('signing out works without a connection', async ({ page }) => {
   await expect(page.getByLabel('Password')).toBeVisible();
 });
 
+test('signing out shows it is working while an expired session waits for a connection', async ({ page }) => {
+  await signIn(page);
+  await expect(signOut(page)).toBeVisible();
+  await page.route('**/auth/v1/**', (route) => route.abort());
+  await page.evaluate(() => {
+    const session = JSON.parse(localStorage.getItem('log-auth'));
+    localStorage.setItem('log-auth', JSON.stringify({ ...session, expires_at: 1 }));
+  });
+  await signOut(page).click();
+  await expect(page.getByRole('button', { name: 'Signing out…' })).toBeDisabled();
+});
+
 test('Google is offered only once it is switched on', async ({ page }) => {
   const google = page.getByRole('button', { name: 'Continue with Google' });
   const settings = page.waitForResponse('**/auth/v1/settings');
