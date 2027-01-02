@@ -47,7 +47,8 @@ Where the rebuild stands, so a new session can pick it up.
       failed to save from this version on
 - [x] Portfolio email, phone and logo links work; every link has a name
 - [x] Builds use no database unless told to, and never clear a folder they did not make
-- [x] Limits on size, complexity, raw HTML and ignored database errors for new code
+- [x] Limits on size, complexity, raw HTML and ignored database errors for new code,
+      including TypeScript and React
 - [x] Claude runs the checks before finishing. It merges reviewed pull requests without
       asking again; the prompt for that was turned off by the owner
 - [x] Claude must ask before the destructive commands listed in `.claude/settings.json`,
@@ -60,11 +61,11 @@ How every change lands: reviewers check it before the push, GitHub runs the chec
 fresh reviewers read the pull request, then it can merge. The v2 switch, hosted
 database changes and spending still need a yes each time.
 
-1. Build life log v2 from `docs/life-log-design.md`. The table, import and matching
-   check are built and tested locally. Next is the app shell with Google sign-in. Use
-   a pull request per change from here. With the app shell, make the limits for new
-   code cover TypeScript and React files, ban `dangerouslySetInnerHTML`, and catch more
-   ways of ignoring a database error.
+1. Build life log v2 from `docs/life-log-design.md`. The table, import, app
+   shell and password sign-in are built and tested locally (`apps/log`, not published).
+   Google sign-in appears by itself once it is switched on in Supabase, which waits for
+   the owner. Next are the calendar and logging, after step 2. Use a pull request per
+   change.
 2. Pick a visual direction, then write `DESIGN.md` with shared colors, type and
    spacing, and a check for banned patterns. Needed before life log screens.
 3. Let Claude work unattended, in this order:

@@ -7,6 +7,7 @@ Separate apps in one repo. Each can run alone on its own domain.
 | Portfolio | `apps/portfolio` | `/` |
 | Travel blog | `apps/travel` | `/travel/` |
 | Life log | `apps/life` | `/lifelog/` |
+| Life log v2 | `apps/log` | `/log/` locally, not published yet |
 
 `shared/assets` holds the icons every app uses. `apps.json` sets each app's
 current path and future domain. `supabase/` holds the database setup and edge

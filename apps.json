@@ -1,5 +1,6 @@
 {
   "portfolio": { "path": "/", "domain": "https://jacobgoodman.me/" },
   "travel": { "published": false, "path": "/travel/", "domain": "https://travel.jacobgoodman.me/" },
-  "life": { "path": "/lifelog/", "domain": "https://life.jacobgoodman.me/" }
+  "life": { "path": "/lifelog/", "domain": "https://life.jacobgoodman.me/" },
+  "log": { "published": false, "vite": true, "path": "/log/", "domain": "https://log.jacobgoodman.me/" }
 }

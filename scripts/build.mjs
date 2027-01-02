@@ -61,6 +61,22 @@ async function listFiles(dir) {
     .map((e) => path.relative(dir, path.join(e.parentPath, e.name)));
 }
 
+/** Builds an app written in TypeScript and React. Works under any path, so both copies are the same. */
+async function buildWithVite({ app, out, supabase }) {
+  // Loaded here because the deploy has no packages installed. Publishing a Vite app needs `npm ci` there.
+  const { build: viteBuild } = await import('vite');
+  await viteBuild({
+    root: path.join(ROOT, 'apps', app),
+    configFile: false,
+    envDir: false, // settings only come from `supabase`, which has already been checked
+    publicDir: path.join(ROOT, 'shared'),
+    base: './',
+    define: { __SUPABASE__: JSON.stringify(supabase) },
+    build: { outDir: out, emptyOutDir: true },
+    logLevel: 'warn',
+  });
+}
+
 async function buildApp({ app, out, links, hidden, version, supabase, env }) {
   const src = path.join(ROOT, 'apps', app);
   await cp(path.join(ROOT, 'shared/assets'), path.join(out, 'assets'), { recursive: true });
@@ -102,10 +118,11 @@ export async function build({ mode, env = process.env } = {}) {
   const dist = outputDir(process.env.DIST_DIR);
   const linksBy = (key) => Object.fromEntries(Object.entries(apps).map(([name, a]) => [name, a[key]]));
   await rm(dist, { recursive: true, force: true });
-  for (const [app, { path: mount }] of Object.entries(apps)) {
+  for (const [app, { path: mount, vite }] of Object.entries(apps)) {
     const shared = { app, hidden, version, supabase, env };
-    await buildApp({ ...shared, out: path.join(dist, 'site', mount), links: linksBy('path') });
-    await buildApp({ ...shared, out: path.join(dist, 'apps', app), links: linksBy('domain') });
+    const buildOne = vite ? buildWithVite : buildApp;
+    await buildOne({ ...shared, out: path.join(dist, 'site', mount), links: linksBy('path') });
+    await buildOne({ ...shared, out: path.join(dist, 'apps', app), links: linksBy('domain') });
   }
   await cp(path.join(ROOT, 'CNAME'), path.join(dist, 'site/CNAME'));
   return { apps: Object.keys(apps), supabase: !!supabase };

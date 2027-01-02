@@ -8,7 +8,7 @@ export default {
   testDir: 'tests-db',
   outputDir: 'test-results-db',
   workers: 1, // every test signs in as the same user
-  use: { ...base.use, baseURL: `http://localhost:${port}` },
+  use: { ...base.use, actionTimeout: 10_000, baseURL: `http://localhost:${port}` },
   webServer: {
     command: 'node scripts/dev.mjs',
     // Its own build folder, so both test suites can run at the same time.
