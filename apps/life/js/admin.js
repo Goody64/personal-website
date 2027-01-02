@@ -196,7 +196,26 @@ const saveToStorage = (key, data) => {
   catch { return false; }
 };
 // Data service: uses Supabase when signed in, localStorage otherwise
+const PAGE_CACHE_PREFIX = 'lifeErp_dashboardCache_';
+const saveCount = {}; // per domain, so a refresh can tell that something was saved meanwhile
+/** Keeps the copy used for quick refreshes current, so deleted entries cannot come back from it. */
+const updatePageCache = (domain, data) => {
+  saveCount[domain] = (saveCount[domain] || 0) + 1;
+  const key = PAGE_CACHE_PREFIX + (window.dataService?._userId ?? 'local');
+  try {
+    const cached = JSON.parse(sessionStorage.getItem(key));
+    if (cached) sessionStorage.setItem(key, JSON.stringify({ ...cached, [domain]: data }));
+  } catch {
+    sessionStorage.removeItem(key);
+  }
+};
+/** False if something could not be saved to the cloud and the user chose to stay signed in. */
+const readyToSignOut = async () =>
+  (await window.dataService?.saveUnsaved?.()) !== false ||
+  confirm('Some changes are only on this device and could not be saved to the cloud. Signing out deletes them. Sign out anyway?');
+
 const saveData = async (domain, data) => {
+  updatePageCache(domain, data);
   if (window.dataService?.save) await window.dataService.save(domain, data);
   else saveToStorage(STORAGE_KEYS[domain] || 'lifeErp_' + domain, data);
 };
@@ -380,7 +399,7 @@ if (document.getElementById('mainContent')) {
     await (window.dataService?.init?.() ?? Promise.resolve());
     await (window.dataService?.getSession?.() ?? Promise.resolve());
   }
-  const cacheKey = 'lifeErp_dashboardCache_' + (session?.user?.id ?? 'local');
+  const cacheKey = PAGE_CACHE_PREFIX + (session?.user?.id ?? 'local');
   let hadCache = false;
   let data = null;
   try {
@@ -390,6 +409,7 @@ if (document.getElementById('mainContent')) {
       if (parsed && typeof parsed === 'object' && (parsed.tasks != null || parsed.goals != null || parsed.habits != null || parsed.finance != null || parsed.journal != null || parsed.lifeLog != null)) {
         data = parsed;
         hadCache = true;
+        window.dataService?.startedFromOldCopy?.();
       }
     }
   } catch (_) {}
@@ -493,7 +513,7 @@ if (document.getElementById('mainContent')) {
     showToast(...SYNC_MESSAGES[status]);
   };
   window.addEventListener('lifeerp:sync', (e) => showSyncStatus(e.detail.status));
-  if (window.dataService?._mergeBeforeSave.size) showSyncStatus('load-failed'); // loading ran before this
+  if (window.dataService?._loadFailed?.size) showSyncStatus('load-failed'); // loading ran before this
 
   const addNotification = (title, message, type = 'info') => {
     const list = getNotifications();
@@ -650,6 +670,7 @@ if (document.getElementById('mainContent')) {
   
   // Logout - sign out of Supabase and clear local cache so next user doesn't see old data (always redirect even if signOut fails)
   const handleLogout = async () => {
+    if (!(await readyToSignOut())) return;
     try {
       await (window.dataService?.signOut?.() ?? Promise.resolve());
     } catch (_) {}
@@ -3959,25 +3980,23 @@ if (document.getElementById('mainContent')) {
   // Persist cache for instant load on next refresh; revalidate in background if we used cache
   try {
     if (hadCache && window.dataService?.loadAll) {
-      window.dataService.loadAll().then(fresh => {
-        if (fresh) {
-          const current = { tasks, goals, habits, chores, finance, journal, lifeLog };
-          const merged = window.dataService.mergeAllPayloads
-            ? window.dataService.mergeAllPayloads(current, fresh)
-            : fresh;
-          applyDataFromPayload(merged);
-          sessionStorage.setItem(cacheKey, JSON.stringify(merged));
-          if (session) {
-            saveData('tasks', tasks);
-            saveData('goals', goals);
-            saveData('habits', habits);
-            saveData('chores', chores);
-            saveData('finance', finance);
-            saveData('journal', journal);
-            saveData('lifeLog', lifeLog);
-          }
-        }
-      }).catch(() => {});
+      const onScreen = () => ({ tasks, goals, habits, chores, finance, journal, lifeLog });
+      const refresh = async (domain) => {
+        let fresh, count;
+        do { // load again if something was saved meanwhile, so the screen never lags the cloud
+          count = saveCount[domain];
+          fresh = await window.dataService.latest(domain);
+        } while (count !== saveCount[domain]);
+        const current = onScreen();
+        const merged = window.dataService.mergeAllPayloads(current, { ...current, [domain]: fresh });
+        if (JSON.stringify(merged[domain]) !== JSON.stringify(current[domain])) applyDataFromPayload(merged);
+        window.dataService.showingLatest(domain);
+        if (session) saveData(domain, onScreen()[domain]);
+        else updatePageCache(domain, onScreen()[domain]);
+      };
+      (async () => {
+        for (const domain of window.DATA_DOMAINS) await refresh(domain);
+      })().catch((err) => console.warn('Refresh failed:', err));
     } else {
       sessionStorage.setItem(cacheKey, JSON.stringify(data));
     }
@@ -4053,16 +4072,11 @@ if (document.getElementById('mainContent')) {
       });
       return;
     }
-    let testOk = false;
-    let testErr = '';
-    try {
-      const d = await window.dataService.get('tasks');
-      testOk = Array.isArray(d);
-    } catch (e) { testErr = e.message || String(e); }
+    const testErr = await window.dataService.connectionError();
     el.innerHTML = `
       <p class="text-emerald-600 dark:text-emerald-400"><i class="fas fa-cloud mr-2"></i>Supabase connected</p>
       <p class="text-slate-500 dark:text-slate-400 text-xs mt-1">Signed in as ${esc(session.user?.email || 'unknown')}</p>
-      <p class="text-slate-500 dark:text-slate-400 mt-2"><strong>Storage:</strong> ${testOk ? 'Cloud sync active' : 'Cloud sync (fetch test failed: ' + esc(testErr) + ')'}</p>
+      <p class="text-slate-500 dark:text-slate-400 mt-2"><strong>Storage:</strong> ${!testErr ? 'Cloud sync active' : 'Cloud sync (fetch test failed: ' + esc(testErr) + ')'}</p>
       <p class="text-slate-500 dark:text-slate-400 text-xs mt-2">Sync merges devices by record ID — signing in never wipes the larger dataset.</p>
       <button type="button" id="mergeCloudSyncBtn" class="mt-3 w-full py-2.5 bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 text-sm font-medium rounded-lg hover:bg-blue-200 dark:hover:bg-blue-900/50 transition-colors">
         <i class="fas fa-code-branch mr-2"></i>Merge this device with cloud
@@ -4128,6 +4142,7 @@ if (document.getElementById('mainContent')) {
           </div>
         `;
         cloudEl.querySelector('#cloudSignOut')?.addEventListener('click', async () => {
+          if (!(await readyToSignOut())) return;
           await window.dataService.signOut();
           try { Object.keys(sessionStorage).filter(k => k.startsWith('lifeErp_dashboardCache_')).forEach(k => sessionStorage.removeItem(k)); } catch (_) {}
           window.location.reload();

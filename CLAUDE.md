@@ -15,11 +15,17 @@ Run `check` and both test suites before committing.
 ## Rules
 
 - Never overwrite or delete saved user data. Copy into new places instead.
-- Text from a person, file, bank or database goes into HTML only through
-  `esc()`, `jsArg()` or `safeUrl()` in `apps/life/js/html.js`.
+- Text from a person, file, bank or database goes into HTML only through the
+  app's own escape helpers: `js/html.js` in life, `escapeHtml()` in travel.
 - Check the `error` that Supabase returns, and tell the user when a save fails.
 - Local runs and tests must never reach the hosted database.
-- No secrets or personal data in committed files. Sample data is made up.
+- No secrets or personal data in committed files, except contact details published
+  on purpose. Sample data is made up.
 - Ask before pushing to `main` (it deploys), changing the hosted database,
   DNS or domains, or spending money.
 - Fix a bug with a test that fails first.
+- Write the least new code that fully works: reuse what is here, then the
+  platform, then an installed package. Finish everything the change touches. Never
+  cut validation, error handling, security or accessibility to save lines.
+- When a mistake happens twice, add a check that catches it, not another rule here.
+  Prove the check fails on the mistake.

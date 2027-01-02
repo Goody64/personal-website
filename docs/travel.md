@@ -13,9 +13,9 @@ search, and filter; only you (signed in) can create/edit entries.
 
 ## One-time setup
 
-1. **Secrets** are already shared with Life ERP. The deploy workflow writes
-   `js/travel-config.js` from `SUPABASE_URL` + `SUPABASE_ANON_KEY`
-   (GitHub → Settings → Secrets and variables → Actions). No new secrets needed.
+1. **Secrets** are already shared with the life log. The build writes
+   `js/travel-config.js` from `SUPABASE_URL` + `SUPABASE_ANON_KEY`. Travel is
+   unpublished (`"published": false` in `apps.json`), so the live build skips it.
 2. In Supabase → **SQL Editor**, run `supabase/setup/travel.sql`. This creates the
    `travel_posts` table (public read / signed-in write) and a public `travel`
    storage bucket for photos.
@@ -26,7 +26,8 @@ search, and filter; only you (signed in) can create/edit entries.
 4. **Lock the editor UI.** Add `TRAVEL_OWNER_EMAIL` (recommended) or
    `TRAVEL_OWNER_ID` as GitHub Actions secrets. The deploy workflow writes
    `js/travel-owner-config.js` so the editor rejects other accounts.
-5. Sign in at `jacobgoodman.me/travel/editor.html` and start adding entries.
+5. Run `npm run dev` and open http://localhost:4173/travel/editor.html. The live
+   site has no travel pages until travel is published again.
 
 > Why both? `travel-owner-config.js` is just a friendly gate in the browser. The
 > SQL policies are the real lock — even someone hitting the API directly can't

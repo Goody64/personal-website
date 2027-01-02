@@ -127,3 +127,14 @@ test('a bank file cannot inject HTML', async ({ page }) => {
   await expect(page.locator('#importPreview')).toContainText('<img src=x');
   await expectNotInjected(page, 'import preview');
 });
+
+test('links from saved data must be web addresses', async ({ page }) => {
+  const links = ['javascript:window.hacked=1', ' data:text/html,x', '', null, 'https://a.test/?q="x"'];
+  expect(await page.evaluate((all) => all.map((l) => window.safeUrl(l)), links)).toEqual([
+    '#',
+    '#',
+    '#',
+    '#',
+    'https://a.test/?q=&quot;x&quot;',
+  ]);
+});

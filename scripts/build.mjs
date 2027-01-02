@@ -2,10 +2,11 @@
 //   dist/site         all apps combined under their paths (what is deployed today)
 //   dist/apps/<app>   each app alone, ready for its own domain
 //
-// --offline     ignore Supabase settings, so the build cannot reach any database
+// --offline     ignore Supabase settings, so the build cannot reach any database (the default)
 // --local       only accept a Supabase URL on this machine
 // --production  fail if the Supabase settings are missing, and leave out apps
 //               marked "published": false in apps.json along with links to them
+import { existsSync, readdirSync } from 'node:fs';
 import { cp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -16,17 +17,24 @@ const PUBLISHABLE = new Set([...TEXT, '.css', '.svg', '.png', '.jpg', '.ico']);
 // Written by the build, so any local copy in the source folders is ignored.
 const GENERATED = new Set(['admin-config.js', 'travel-config.js', 'travel-owner-config.js']);
 
-export function readSupabase(env, mode) {
+export function readSupabase(env, mode = 'offline') {
   if (mode === 'offline') return null;
   const { SUPABASE_URL: url, SUPABASE_ANON_KEY: anonKey } = env;
-  if (!url || !anonKey) {
-    if (mode) throw new Error(`SUPABASE_URL and SUPABASE_ANON_KEY are required for --${mode}`);
-    return null;
-  }
+  if (!url || !anonKey) throw new Error(`SUPABASE_URL and SUPABASE_ANON_KEY are required for --${mode}`);
   if (mode === 'local' && !['127.0.0.1', 'localhost'].includes(new URL(url).hostname)) {
     throw new Error('--local only accepts a Supabase URL on this machine');
   }
   return { url, anonKey };
+}
+
+/** The folder to build into. It is cleared first, so it must be new, empty or an earlier build. */
+export function outputDir(dir = 'dist') {
+  const out = path.resolve(ROOT, dir);
+  const isBuild = !existsSync(out) || !readdirSync(out).length || existsSync(path.join(out, 'site/index.html'));
+  if (!isBuild || `${ROOT}${path.sep}`.startsWith(out.endsWith(path.sep) ? out : out + path.sep)) {
+    throw new Error(`${out} is not a build folder, so it will not be cleared`);
+  }
+  return out;
 }
 
 function configFiles(app, supabase, env) {
@@ -91,7 +99,7 @@ export async function build({ mode, env = process.env } = {}) {
   const isHidden = ([, a]) => mode === 'production' && a.published === false;
   const hidden = all.filter(isHidden).map(([name]) => name);
   const apps = Object.fromEntries(all.filter((entry) => !isHidden(entry)));
-  const dist = path.join(ROOT, process.env.DIST_DIR || 'dist');
+  const dist = outputDir(process.env.DIST_DIR);
   const linksBy = (key) => Object.fromEntries(Object.entries(apps).map(([name, a]) => [name, a[key]]));
   await rm(dist, { recursive: true, force: true });
   for (const [app, { path: mount }] of Object.entries(apps)) {
