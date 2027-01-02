@@ -1,5 +1,5 @@
 // A month of entries, and every way to change them.
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { describe } from './activities';
 import { dateOf, daysIn, localDay, monthOf } from './day';
 import type { Db, Draft, Entry, Problem } from './db';
@@ -52,17 +52,18 @@ function useEntries(db: Db, month: string, version: number) {
     };
   }, [db, version]);
 
+  /** Shows an entry that was just saved, until they are loaded again. */
+  const put = useCallback((saved: Entry) => {
+    setRecent((before) => [saved, ...before.filter(({ id }) => id !== saved.id)]);
+    setLoaded((before) =>
+      before?.entries ? { ...before, entries: withAdded(before.entries, [saved], before.month) } : before,
+    );
+  }, []);
+
   return {
     entries: loaded?.month === month ? loaded.entries : undefined,
     recent,
-    /** Shows entries that were just saved, until they are loaded again. */
-    put(saved: Entry[]) {
-      setRecent((before) => [...saved, ...before.filter(({ id }) => !idsOf(saved).includes(id))]);
-      setLoaded((before) => {
-        if (!before?.entries) return before;
-        return { ...before, entries: withAdded(before.entries, saved, before.month) };
-      });
-    },
+    put,
     forget: () => setLoaded(undefined),
   };
 }
@@ -102,94 +103,96 @@ function loggedText(drafts: Draft[], verb = 'Logged') {
   return `${verb} ${many || first.title}${!many && episode ? ` (${episode})` : ''}${when}`;
 }
 
-const NOT_SAVED_YET = 'Not saved yet. It is kept on this device and sends itself.';
 const REFUSED = 'This could not be saved. Check what you typed and try again.';
-const NO_ROOM = 'Not saved. This device has no room left to keep it.';
+const NO_ROOM = 'Not saved: this device has no room left. Free some space and try again.';
 const SAVING = { text: 'Saving…' };
 
-/** The waiting list, and what it adds to and hides from what is loaded. */
-function useWaiting(db: Db, userId: string) {
-  const list = useMemo(() => waitingList(db, userId), [db, userId]);
+/** The waiting list, and what it adds to and hides from what is loaded. Calls back when one is off the list. */
+function useWaiting(db: Db, userId: string, put: (saved: Entry) => void, onGone: () => void) {
+  const list = useMemo(() => waitingList(db, userId, put), [db, userId, put]);
   const raw = useSyncExternalStore(list.subscribe, list.raw);
+  useEffect(() => {
+    const ids = () =>
+      Object.values(shown(list.raw())).flatMap((each) => each.map((e) => (typeof e === 'string' ? e : e.id)));
+    let before = ids();
+    return list.subscribe(() => {
+      const now = ids();
+      if (before.some((id) => !now.includes(id))) onGone(); // sent from here or from another tab
+      before = now;
+    });
+  }, [list, onGone]);
   return { list, ...useMemo(() => shown(raw), [raw]) };
 }
 
-/** Changes the waiting list and sends it. If the database refuses the change, it is taken back. */
-async function keepAndSend(list: Waiting, ids: string[], keep: () => void, takeBack: () => void) {
-  try {
-    keep();
-  } catch {
-    return { problem: NO_ROOM, saved: [] };
-  }
-  const { saved, refused } = await list.send();
-  const problem = refused.some((id) => ids.includes(id)) ? REFUSED : null;
-  if (problem) takeBack();
-  return { problem, saved };
-}
-
-type Parts = {
-  db: Db;
-  list: Waiting;
-  put: (saved: Entry[]) => void;
-  setNotice: (notice: Notice) => void;
-  reload: () => void;
-};
+type Parts = { db: Db; list: Waiting; setNotice: (notice: Notice) => void; reload: () => void };
 
 /** Deleting and putting back, for saved entries and for ones that still wait. */
 function deleting({ db, list, setNotice, reload }: Parts) {
-  const change = (ids: string[], deleted: boolean) => (ids.length ? db.setDeleted(ids, deleted) : null);
-
-  async function putBack(waited: NewEntry[], saved: NewEntry[]) {
+  /** Changes the waiting list, then the saved entries, and offers the same again for what failed. */
+  async function change(keep: () => void, ids: string[], deleted: boolean, done: Notice) {
     setNotice(SAVING);
-    // The database may have the old ids marked as deleted, so these get new ones.
-    list.add(waited.map((entry) => ({ ...draftOf(entry), id: crypto.randomUUID() })));
-    const problem = await change(idsOf(saved), false);
-    const again = { label: 'Try again', run: () => void putBack([], saved) };
-    setNotice(problem ? { text: problem, failed: true, action: again } : { text: 'Put back' });
-    await list.send();
+    const fail = (text: string, run: () => void) =>
+      setNotice({ text, failed: true, action: { label: 'Try again', run } });
+    try {
+      keep();
+    } catch {
+      return fail(NO_ROOM, () => void change(keep, ids, deleted, done));
+    }
+    const problem = ids.length ? await db.setDeleted(ids, deleted) : null;
+    if (problem) fail(problem, () => void change(() => {}, ids, deleted, done));
+    else setNotice(done);
     reload();
+    await list.send();
   }
 
-  return async function remove(entries: NewEntry[], text: string) {
-    setNotice(SAVING);
+  return function remove(entries: NewEntry[], text: string) {
     const waited = entries.filter(({ id }) => list.has(id));
-    const saved = entries.filter((entry) => !waited.includes(entry));
-    list.remove(idsOf(waited));
-    const problem = await change(idsOf(saved), true);
-    const again = { label: 'Try again', run: () => void remove(saved, text) };
-    const undo = { label: 'Undo', run: () => void putBack(waited, saved) };
-    setNotice(problem ? { text: problem, failed: true, action: again } : { text, action: undo });
-    await list.send();
-    reload();
+    const saved = idsOf(entries.filter((entry) => !waited.includes(entry)));
+    // The database may have the old ids marked as deleted, so these get new ones.
+    const putBack = () => list.add(waited.map((entry) => ({ ...draftOf(entry), id: crypto.randomUUID() })));
+    const undo = () => void change(putBack, saved, false, { text: 'Put back' });
+    const take = () => waited.forEach(({ id }) => list.remove(id));
+    void change(take, saved, true, { text, action: { label: 'Undo', run: undo } });
   };
 }
 
 /** Logging and correcting. Both return what went wrong, or null. Without a connection, new entries wait here. */
-function saving({ db, list, put, setNotice, reload }: Parts, failedEdits: Map<string, Draft[]>) {
-  const remove = deleting({ db, list, put, setNotice, reload });
+function saving({ db, list, setNotice, reload }: Parts, failedEdits: Map<string, Draft[]>) {
+  const remove = deleting({ db, list, setNotice, reload });
 
   async function add(drafts: Draft[]): Promise<string | null> {
     const adding = drafts.map((draft) => ({ ...draft, id: crypto.randomUUID() }));
     const ids = idsOf(adding);
-    const keep = () => list.add(adding);
-    const { problem, saved } = await keepAndSend(list, ids, keep, () => list.drop(ids));
-    put(saved);
-    if (problem) return problem;
-    const waits = ids.some(list.has);
+    try {
+      list.add(adding);
+    } catch {
+      return NO_ROOM;
+    }
+    await list.send();
+    if (ids.some(list.isRefused)) {
+      ids.filter(list.has).forEach(list.drop);
+      return REFUSED;
+    }
+    const logged = loggedText(drafts);
     setNotice({
-      text: waits ? `${loggedText(drafts, 'Kept')}. ${NOT_SAVED_YET}` : loggedText(drafts),
-      whenSaved: loggedText(drafts),
-      action: { label: 'Undo', run: () => void remove(adding, 'Removed') },
+      text: ids.some(list.has) ? `${loggedText(drafts, 'Kept')} on this device` : logged,
+      whenSaved: logged,
+      action: { label: 'Undo', run: () => remove(adding, 'Removed') },
     });
-    if (!waits) reload();
     return null;
   }
 
-  async function changeWaiting(entry: Entry, draft: Draft) {
-    const keep = () => list.edit(entry.id, draft);
-    const { problem, saved } = await keepAndSend(list, [entry.id], keep, () => list.edit(entry.id, entry));
-    put(saved);
-    return problem;
+  async function changeWaiting(entry: Entry, draft: Draft): Promise<Problem | null> {
+    try {
+      const theirs = list.edit(entry, draft);
+      if (theirs) return { theirs };
+    } catch {
+      return NO_ROOM;
+    }
+    await list.send();
+    if (!list.isRefused(entry.id)) return null;
+    list.edit({ ...draft, id: entry.id }, entry);
+    return REFUSED;
   }
 
   async function changeSaved(entry: Entry, draft: Draft) {
@@ -204,7 +207,7 @@ function saving({ db, list, put, setNotice, reload }: Parts, failedEdits: Map<st
     const problem = await (list.has(entry.id) ? changeWaiting : changeSaved)(entry, draft);
     if (problem) return problem;
     const text = `Saved ${draft.title}`;
-    setNotice({ text: list.has(entry.id) ? NOT_SAVED_YET : text, whenSaved: text });
+    setNotice({ text: list.has(entry.id) ? 'Kept your change on this device' : text, whenSaved: text });
     reload();
     return null;
   }
@@ -214,16 +217,15 @@ function saving({ db, list, put, setNotice, reload }: Parts, failedEdits: Map<st
 
 export function useLog(db: Db, userId: string, month: string) {
   const [version, setVersion] = useState(0);
+  const reload = useCallback(() => setVersion((v) => v + 1), []);
   const { entries, recent, put, forget } = useEntries(db, month, version);
-  const { list, waiting, removed } = useWaiting(db, userId);
+  const { list, waiting, removed } = useWaiting(db, userId, put, reload);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [failedEdits] = useState(() => new Map<string, Draft[]>());
-  const reload = () => setVersion((v) => v + 1);
 
   async function send(isBack: boolean) {
-    const before = list.raw();
-    put((await list.send()).saved);
-    if (isBack || list.raw() !== before) reload();
+    await list.send();
+    if (isBack) reload();
   }
   useSending(send, !!waiting.length || !!removed.length);
 
@@ -237,7 +239,7 @@ export function useLog(db: Db, userId: string, month: string) {
     recent: [...waiting].reverse().concat(recent.filter((e) => visible(e) && !waitingIds.includes(e.id))),
     notice: notice?.whenSaved && !waiting.length ? { ...notice, text: notice.whenSaved } : notice,
     setNotice,
-    ...saving({ db, list, put, setNotice, reload }, failedEdits),
+    ...saving({ db, list, setNotice, reload }, failedEdits),
     reload,
     retry() {
       forget();

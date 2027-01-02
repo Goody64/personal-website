@@ -199,7 +199,7 @@ test('a form cannot be closed while it is saving, so a failure is always seen', 
   await expect(button(page, 'Cancel')).toBeDisabled();
   for (let i = 0; i < 3; i++) await page.keyboard.press('Escape');
   fail();
-  await expect(message(page)).toContainText('Not saved yet');
+  await expect(message(page)).toContainText('Kept The Long Orbit for March 10 on this device');
   await expect(page.getByRole('listitem')).toContainText('The Long Orbit');
 });
 

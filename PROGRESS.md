@@ -80,7 +80,14 @@ database changes and spending still need a yes each time.
 3. Choose the host, test it, move the domain, make the repo private, and give
    each app its own address.
 4. Redesign the portfolio and travel.
-5. Design the money app.
+5. Design the money app. Decide its database first (the owner raised these):
+   - Where normalized tables need denormalized copies, views or summaries beside them,
+     for reporting and search. The life log mixes both: fixed columns plus `details`.
+   - Whether apps share a database, have their own schema or their own database, and
+     what would be common to them.
+   - Whether reporting, search or workflows need a separate database or server, and
+     whether sharding ever does. Weigh cost, backups and keeping copies in step, and
+     measure a real slow case first.
 
 ## Ideas, not decided
 

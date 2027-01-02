@@ -9,9 +9,9 @@ function SignOut({ db, userId }: { db: Db; userId?: string }) {
   const [busy, setBusy] = useState(false);
 
   async function signOut() {
-    const count = userId ? waitingCount(userId) : 0;
+    const count = waitingCount(userId);
     const what = count === 1 ? '1 entry is' : `${count} entries are`;
-    const ask = `${what} not saved yet. They stay on this device and are sent when you sign in here again. Sign out?`;
+    const ask = `${what} not saved yet, and will be sent when you sign in on this device again. Sign out?`;
     if (count && !confirm(ask)) return;
     setBusy(true);
     await db.signOut();

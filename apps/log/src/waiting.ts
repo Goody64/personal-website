@@ -2,16 +2,38 @@
 import type { Db, Draft, Entry } from './db';
 import { draftOf, inOrder, isSaved, type NewEntry, type SavedRow } from './entries';
 
-/** `tried` holds earlier versions, which may have been saved without an answer coming back. */
-type Item = { entry: NewEntry; tried: Draft[]; removed?: true };
+type Item = {
+  entry: NewEntry;
+  /** When it was logged, to keep them in order. */
+  at: number;
+  /** Earlier versions, which may have been saved without an answer coming back. */
+  tried: Draft[];
+  /** Whether it was ever sent, so the database may have it. */
+  sent?: true;
+  /** Saving it failed or takes long, so the person is told that it waits. */
+  late?: true;
+  /** The database turned it down. It is only sent again once it is corrected. */
+  refused?: true | undefined;
+  /** Deleted. It stays until the database knows. */
+  removed?: true;
+  /** The id it had before it became its own entry. */
+  was?: string;
+};
 /** Older than any version in the database, so an edit always looks at what is saved first. */
 const NO_VERSION = '-infinity';
+const LATE_AFTER = 3000;
+const MOST_AT_ONCE = 100;
 
-const keyOf = (userId: string) => `log-waiting-${userId}`;
-const read = (key: string) => JSON.parse(localStorage.getItem(key) ?? '[]') as Item[];
+/** Each entry has its own place in the browser, so two tabs never overwrite each other's. */
+const prefixOf = (userId: string) => `log-waiting-${userId}`;
+function read(prefix: string) {
+  const keys = Object.keys(localStorage).filter((key) => key.startsWith(prefix));
+  const items = keys.map((key) => JSON.parse(localStorage.getItem(key) ?? 'null') as Item | null);
+  return items.filter((item) => !!item).sort((a, b) => a.at - b.at);
+}
 
-/** How many entries are still waiting, including deletions that have not been sent. */
-export const waitingCount = (userId: string) => read(keyOf(userId)).length;
+/** How many entries still wait, for one account or for all of them. */
+export const waitingCount = (userId = '') => read(prefixOf(userId)).filter((item) => !item.removed).length;
 
 /** The entries to show and the ids to hide, from what `raw` returned. */
 export function shown(raw: string) {
@@ -19,33 +41,44 @@ export function shown(raw: string) {
   return {
     waiting: items
       .filter((item) => !item.removed)
-      .map(({ entry }): Entry => ({ ...entry, updated_at: NO_VERSION, waiting: true })),
+      .map(({ entry, late, refused }): Entry => ({
+        ...entry,
+        updated_at: NO_VERSION,
+        waiting: refused ? 'refused' : late && 'late',
+      })),
     removed: items.filter((item) => item.removed).map(({ entry }) => entry.id),
   };
 }
 
 type Store = ReturnType<typeof storeFor>;
 
-/** The list as it is kept in the browser. Every change reads it again, as other tabs change it too. */
-function storeFor(key: string) {
+function storeFor(prefix: string) {
   const listeners = new Set<() => void>();
-
-  function write(items: Item[]) {
-    if (items.length) localStorage.setItem(key, JSON.stringify(items));
-    else localStorage.removeItem(key);
-    listeners.forEach((listener) => listener());
-  }
-  const replace = (id: string, by: (item: Item) => Item[]) =>
-    write(read(key).flatMap((item) => (item.entry.id === id ? by(item) : [item])));
+  const keyOf = (id: string) => `${prefix}-${id}`;
+  const tell = () => listeners.forEach((listener) => listener());
+  const items = () => read(prefix);
+  const drop = (id: string) => {
+    localStorage.removeItem(keyOf(id));
+    tell();
+  };
+  const write = (item: Item) => {
+    localStorage.setItem(keyOf(item.entry.id), JSON.stringify(item));
+    tell();
+  };
+  const find = (id: string) => items().find((item) => item.entry.id === id || item.was === id);
   const content = ({ entry, removed }: Item) => inOrder([entry, removed]);
 
   return {
-    read: () => read(key),
+    items,
+    find,
     write,
-    replace,
+    drop,
     /** Takes an item off the list, unless it was changed while it was being sent. */
-    settle: (sent: Item) => replace(sent.entry.id, (now) => (content(now) === content(sent) ? [] : [now])),
-    raw: () => localStorage.getItem(key) ?? '[]',
+    settle(sent: Item) {
+      const now = find(sent.entry.id);
+      if (now && content(now) === content(sent)) drop(sent.entry.id);
+    },
+    raw: () => JSON.stringify(items()),
     subscribe(listener: () => void) {
       listeners.add(listener);
       window.addEventListener('storage', listener); // another tab changed the list
@@ -57,87 +90,123 @@ function storeFor(key: string) {
   };
 }
 
-/** Deals with an entry the database has. Returns it if it should be shown. */
-async function finish(db: Db, store: Store, item: Item, row: SavedRow): Promise<Entry | undefined> {
-  const { entry, tried } = item;
-  if (!tried.length || (!row.deleted_at && isSaved(entry, row))) {
-    store.settle(item);
-    return row.deleted_at ? undefined : row;
-  }
-  if (!row.deleted_at && tried.some((each) => isSaved(each, row))) {
-    const draft = draftOf(entry);
-    if (await db.changeEntry(row, draft)) return undefined; // stays on the list for the next try
-    store.settle(item);
-    return { ...row, ...draft, updated_at: NO_VERSION };
-  }
-  // Another device changed or deleted the first version, so the correction becomes its own entry.
-  store.replace(entry.id, (now) => [{ ...now, entry: { ...now.entry, id: crypto.randomUUID() }, tried: [] }]);
-  return undefined;
+/** `isMine` is asked before every request, because someone else may have signed in meanwhile. */
+type Sender = { db: Db; store: Store; isMine: () => Promise<boolean>; onSaved: (entry: Entry) => void };
+
+/** Another device changed or deleted the first version, so the correction becomes its own entry. */
+function splitOff(store: Store, item: Item) {
+  const { id } = item.entry;
+  const now = store.find(id) ?? item;
+  store.write({ ...now, entry: { ...now.entry, id: crypto.randomUUID() }, tried: [], was: id });
+  store.drop(id);
 }
 
-/** What was saved, and the ids of entries the database refused. */
-type Sent = { saved: Entry[]; refused: string[] };
-const together = (parts: Sent[]): Sent => ({
-  saved: parts.flatMap(({ saved }) => saved),
-  refused: parts.flatMap(({ refused }) => refused),
-});
+/** Deals with a correction the database does not have yet. */
+async function correct({ db, store, isMine, onSaved }: Sender, item: Item, row: SavedRow) {
+  if (row.deleted_at || !item.tried.some((each) => isSaved(each, row))) return splitOff(store, item);
+  const draft = draftOf(item.entry);
+  if (!(await isMine()) || (await db.changeEntry(row, draft))) return; // stays for the next try
+  onSaved({ ...row, ...draft, updated_at: NO_VERSION });
+  store.settle(item);
+}
 
-async function sendItems(db: Db, store: Store, items: Item[]): Promise<Sent> {
-  if (!items.length) return together([]);
+/** Deals with an entry the database has. */
+async function finish(sender: Sender, item: Item, row: SavedRow) {
+  const { db, store, isMine, onSaved } = sender;
+  if (item.removed) {
+    if ((await isMine()) && !(await db.setDeleted([item.entry.id], true))) store.settle(item);
+    return;
+  }
+  if (item.tried.length && (row.deleted_at || !isSaved(item.entry, row))) return correct(sender, item, row);
+  if (!row.deleted_at) onSaved(row);
+  store.settle(item);
+}
+
+/** Marks an entry the database turned down, unless it was changed meanwhile. */
+function refuse(store: Store, item: Item) {
+  const now = store.find(item.entry.id);
+  if (item.removed) store.settle(item);
+  else if (now && inOrder(now.entry) === inOrder(item.entry)) store.write({ ...now, refused: true });
+}
+
+async function sendItems(sender: Sender, items: Item[]): Promise<void> {
+  const { db, store, isMine } = sender;
+  if (!(await isMine())) return;
+  for (const { entry } of items) {
+    const now = store.find(entry.id);
+    if (now && !now.sent) store.write({ ...now, sent: true });
+  }
+  // Deleted ones are added too: once the id is taken, a first try that arrives late changes nothing.
   const rows = await db.addEntries(items.map(({ entry }) => entry));
   if (rows === 'refused') {
-    if (items.length === 1) return { saved: [], refused: items.map(({ entry }) => entry.id) };
-    const parts = [];
-    for (const item of items) parts.push(await sendItems(db, store, [item])); // one bad entry holds up no other
-    return together(parts);
+    if (items.length === 1) return items.forEach((item) => refuse(store, item));
+    for (const item of items) await sendItems(sender, [item]); // one bad entry holds up no other
+    return;
   }
-  const saved = [];
   for (const item of items) {
     const row = rows?.find(({ id }) => id === item.entry.id);
-    const entry = row && (await finish(db, store, item, row));
-    if (entry) saved.push(entry);
+    if (row) await finish(sender, item, row);
   }
-  return { saved, refused: [] };
 }
 
-async function sendAll(db: Db, store: Store, userId: string): Promise<Sent> {
-  const items = store.read();
-  if (!items.length || !navigator.onLine || (await db.userId()) !== userId) return together([]);
-  const removed = items.filter((item) => item.removed);
-  if (removed.length) {
-    const ids = removed.map(({ entry }) => entry.id);
-    if (await db.setDeleted(ids, true)) return together([]);
-    removed.forEach(store.settle);
+async function sendAll(sender: Sender) {
+  const { store } = sender;
+  const done = new Set<string>();
+  // Again for ones added meanwhile, and for corrections that became their own entries.
+  for (;;) {
+    const next = store.items().filter((item) => !item.refused && !done.has(item.entry.id));
+    if (!next.length || !navigator.onLine) return;
+    const now = next.slice(0, MOST_AT_ONCE);
+    now.forEach(({ entry }) => done.add(entry.id));
+    await sendItems(sender, now);
   }
-  const first = await sendItems(
-    db,
-    store,
-    items.filter((item) => !item.removed),
-  );
-  // Ones added meanwhile, and corrections that became their own entries.
-  const isNew = (item: Item) => !item.removed && !items.some(({ entry }) => entry.id === item.entry.id);
-  return together([first, await sendItems(db, store, store.read().filter(isNew))]);
 }
 
 export type Waiting = ReturnType<typeof waitingList>;
 
-export function waitingList(db: Db, userId: string) {
-  const key = keyOf(userId);
-  const store = storeFor(key);
-  const { read: items, write, replace } = store;
+export function waitingList(db: Db, userId: string, onSaved: (entry: Entry) => void) {
+  const prefix = prefixOf(userId);
+  const store = storeFor(prefix);
+  const { items, find, write, drop } = store;
+  const sender = { db, store, onSaved, isMine: async () => (await db.userId()) === userId };
+  const markLate = () => items().forEach((item) => item.late || write({ ...item, late: true }));
+  const has = (id: string) => !!find(id) && !find(id)?.removed;
+
   return {
     raw: store.raw,
     subscribe: store.subscribe,
-    has: (id: string) => items().some((item) => item.entry.id === id && !item.removed),
-    add: (entries: NewEntry[]) => write([...items(), ...entries.map((entry) => ({ entry, tried: [] }))]),
-    /** Takes entries off the list as if they were never added. Only for ones the database refused. */
-    drop: (ids: string[]) => write(items().filter(({ entry }) => !ids.includes(entry.id))),
-    edit: (id: string, draft: Draft) =>
-      replace(id, ({ entry, tried }) => [{ entry: { ...draftOf(draft), id }, tried: [...tried, draftOf(entry)] }]),
-    /** Deletes entries. They stay on the list, because the database may have them after all. */
-    remove: (ids: string[]) =>
-      write(items().map((item) => (ids.includes(item.entry.id) ? { ...item, removed: true } : item))),
-    /** Sends everything that waits. Only one tab sends at a time. */
-    send: () => navigator.locks.request(key, () => sendAll(db, store, userId)),
+    has,
+    isRefused: (id: string) => !!find(id)?.refused,
+    /** Adds all of them, or throws if there is no room. */
+    add(entries: NewEntry[]) {
+      const at = Date.now();
+      try {
+        entries.forEach((entry, i) => write({ entry, at: at + i / 1000, tried: [] }));
+      } catch (error) {
+        entries.forEach(({ id }) => drop(id));
+        throw error;
+      }
+    },
+    drop,
+    /** Corrects an entry. Returns the version another tab saved since `from`, if there is one. */
+    edit(from: NewEntry, draft: Draft): Entry | undefined {
+      const now = find(from.id);
+      if (!now) return undefined;
+      if (!isSaved(now.entry, from)) return { ...now.entry, updated_at: NO_VERSION };
+      const corrected = { ...draftOf(draft), id: now.entry.id };
+      write({ ...now, entry: corrected, tried: [...now.tried, draftOf(now.entry)], refused: undefined });
+      return undefined;
+    },
+    remove(id: string) {
+      const item = find(id);
+      if (item?.sent) write({ ...item, removed: true });
+      else if (item) drop(item.entry.id);
+    },
+    /** Sends everything that waits, from one tab at a time. Resolves when it is done or takes long. */
+    async send() {
+      const sending = navigator.locks.request(prefix, () => sendAll(sender)).catch(() => {}); // what is left waits
+      await Promise.race([sending, new Promise((resolve) => setTimeout(resolve, LATE_AFTER))]);
+      if (items().some((item) => !item.late)) markLate();
+    },
   };
 }

@@ -22,6 +22,23 @@ function Message({ notice }: { notice: Notice | null }) {
   );
 }
 
+/** What is not saved, whatever day it is on. */
+function NotSaved({ waiting }: { waiting: Entry[] }) {
+  const late = waiting.filter((entry) => entry.waiting === 'late');
+  const refused = waiting.find((entry) => entry.waiting === 'refused');
+  const day = refused && dateOf(refused.date).toLocaleDateString(undefined, { month: 'long', day: 'numeric' });
+  return (
+    <>
+      {!!late.length && <p>{countOf(late)} not saved yet</p>}
+      {refused && (
+        <p role="alert">
+          {refused.title} on {day} could not be saved. Open it and correct it.
+        </p>
+      )}
+    </>
+  );
+}
+
 /** Logs the next episode in one tap, or opens the form for anything else. */
 function LogBar({ log, day, onLog }: { log: Log; day: string; onLog: () => void }) {
   const [busy, setBusy] = useState(false);
@@ -91,7 +108,7 @@ export function Calendar({ db, userId }: { db: Db; userId: string }) {
         </h2>
         <DayEntries log={log} day={day} onOpen={(entry) => setSheet({ entry })} />
         <div className="foot">
-          {!!log.waiting.length && <p>{countOf(log.waiting)} not saved yet</p>}
+          <NotSaved waiting={log.waiting} />
           <Message notice={log.notice} />
           <LogBar log={log} day={day} onLog={() => setSheet({})} />
         </div>

@@ -135,11 +135,13 @@ test('two tabs send a waiting entry once, and a deleted one stays deleted', asyn
   await stopSaves(page);
   await logMovie(page, 'The Long Orbit');
   const other = await context.newPage();
+  await stopSaves(other);
   await other.goto(`/log/#${DAY}`);
   await expect(other.getByRole('main').getByRole('listitem')).toHaveText(/The Long Orbit/);
   await reconnect(page);
   await expect(page.getByText(WAITING)).toHaveCount(0);
   await expect(other.getByText(WAITING)).toHaveCount(0);
+  await expect(other.getByRole('main').getByRole('listitem')).toHaveText(/The Long Orbit/);
   await openEntry(page);
   await button(page, 'Delete').click();
   await expect(message(page)).toContainText('Deleted');
@@ -148,8 +150,7 @@ test('two tabs send a waiting entry once, and a deleted one stays deleted', asyn
   expect(saved()).toEqual([]);
 });
 
-test('a save that hangs gives up, and the entry waits', async ({ page, add }) => {
-  test.slow(); // it waits 15 seconds
+test('a save that hangs lets go of the form after a moment, and the entry waits', async ({ page, add }) => {
   void add;
   await signIn(page, { day: DAY });
   await page.route('**/rest/v1/entries*', (route) =>
@@ -158,7 +159,8 @@ test('a save that hangs gives up, and the entry waits', async ({ page, add }) =>
   await startLogging(page, 'Movie');
   await movie(page).fill('The Long Orbit');
   await submit(page);
-  await expect(entry(page)).toContainText(WAITING, { timeout: 20_000 });
+  await expect(entry(page)).toContainText(WAITING);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
 });
 
 test('an entry the database refuses stays in the form and does not wait', async ({ page, add }) => {
@@ -243,10 +245,116 @@ test('undo still works once a waiting entry has been sent', async ({ page, add }
   await signIn(page, { day: DAY });
   await stopSaves(page);
   await logMovie(page, 'The Long Orbit');
-  await expect(message(page)).toContainText(WAITING);
+  await expect(message(page)).toContainText('Kept The Long Orbit for March 10 on this device');
   await reconnect(page);
   await expect(message(page)).toContainText('Logged The Long Orbit');
   await button(page, 'Undo').click();
   await expect(page.getByText('Nothing logged.')).toBeVisible();
   await expect.poll(() => saved().length).toBe(0);
+});
+
+test('a normal save never says it is not saved yet', async ({ page, add }) => {
+  void add;
+  await signIn(page, { day: DAY });
+  await expect(page.getByText('Nothing logged.')).toBeVisible();
+  await page.evaluate(() => {
+    window.seen = '';
+    new MutationObserver(() => (window.seen += document.body.innerText)).observe(document.body, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+    });
+  });
+  await logMovie(page, 'The Long Orbit');
+  await expect(message(page)).toContainText('Logged The Long Orbit');
+  expect(await page.evaluate(() => window.seen)).not.toMatch(/not saved yet/i);
+});
+
+test('an entry refused after waiting says so, and can be corrected', async ({ page, add }) => {
+  void add;
+  await signIn(page, { day: DAY });
+  await stopSaves(page);
+  await logMovie(page, 'The Long Orbit');
+  await page.unroute('**/rest/v1/entries*');
+  await page.route('**/rest/v1/entries*', (route) =>
+    route.request().method() === 'POST'
+      ? route.fulfill({ status: 400, json: { code: '23514', message: 'refused' } })
+      : route.fallback(),
+  );
+  await page.evaluate(() => dispatchEvent(new Event('online')));
+  await expect(page.getByText('The Long Orbit on March 10 could not be saved')).toBeVisible();
+  await expect(entry(page)).toContainText('Could not be saved');
+  await page.unroute('**/rest/v1/entries*');
+  await openEntry(page);
+  await movie(page).fill('The Short Orbit');
+  await button(page, 'Save').click();
+  await expect(message(page)).toContainText('Saved The Short Orbit');
+  await expect(page.getByText(/could not be saved/i)).toHaveCount(0);
+  expect(saved()).toMatchObject([{ title: 'The Short Orbit' }]);
+});
+
+test('a first save that lands after the entry was deleted does not bring it back', async ({ page, add }) => {
+  void add;
+  await signIn(page, { day: DAY });
+  let late;
+  await page.route('**/rest/v1/entries*', (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    late ??= { headers: route.request().headers(), url: route.request().url(), data: route.request().postData() };
+    return route.abort();
+  });
+  await logMovie(page, 'The Long Orbit');
+  await openEntry(page);
+  await button(page, 'Delete').click();
+  await expect(page.getByText('Nothing logged.')).toBeVisible();
+  await reconnect(page);
+  await expect
+    .poll(() => page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith('log-waiting')).length))
+    .toBe(0);
+  const answer = await page.request.post(late.url, { headers: late.headers, data: late.data });
+  expect(answer.ok()).toBe(true);
+  expect(saved()).toEqual([]);
+});
+
+test('an entry logged and deleted without a connection is not counted when signing out', async ({
+  page,
+  context,
+  add,
+}) => {
+  void add;
+  await signIn(page, { day: DAY });
+  await expect(page.getByText('Nothing logged.')).toBeVisible();
+  await context.setOffline(true);
+  await logMovie(page, 'The Long Orbit');
+  await openEntry(page);
+  await button(page, 'Delete').click();
+  await expect(message(page)).toContainText('Deleted');
+  let asked = false;
+  page.on('dialog', (dialog) => {
+    asked = true;
+    return dialog.accept();
+  });
+  await button(page, 'Sign out').click();
+  await expect(page.getByLabel('Email')).toBeVisible();
+  expect(asked).toBe(false);
+});
+
+test('a device with no room left says so, and nothing typed is lost', async ({ page, add }) => {
+  void add;
+  await signIn(page, { day: DAY });
+  await stopSaves(page);
+  await logMovie(page, 'First');
+  await page.evaluate(() => {
+    Storage.prototype.setItem = () => {
+      throw new DOMException('full', 'QuotaExceededError');
+    };
+  });
+  await openEntry(page);
+  await button(page, 'Delete').click();
+  await expect(message(page)).toContainText('no room');
+  await expect(entry(page)).toContainText('First');
+  await startLogging(page, 'Movie');
+  await movie(page).fill('Second');
+  await submit(page);
+  await expect(page.getByRole('alert')).toContainText('no room');
+  await expect(movie(page)).toHaveValue('Second');
 });
