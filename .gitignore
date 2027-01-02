@@ -6,6 +6,7 @@ apps/travel/js/travel-owner-config.js
 node_modules/
 dist/
 dist-db/
+dist-test/
 test-results/
 test-results-db/
 playwright-report/

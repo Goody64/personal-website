@@ -14,7 +14,7 @@ export default defineConfig({
   },
   webServer: {
     command: 'node scripts/serve.mjs',
-    env: { PORT: String(port) },
+    env: { PORT: String(port), SITE_ROOT: 'dist-test/site', APPS_ROOT: 'dist-test/apps' },
     url: `http://localhost:${port}/`,
     reuseExistingServer: false,
   },

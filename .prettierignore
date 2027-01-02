@@ -1,5 +1,6 @@
 dist/
 dist-db/
+dist-test/
 node_modules/
 test-results/
 test-results-db/
