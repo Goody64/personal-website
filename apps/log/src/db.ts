@@ -42,7 +42,9 @@ function connect({ url, anonKey }: { url: string; anonKey: string }) {
      * Calls back with who is signed in now and whenever that changes. Returns a function that stops it.
      */
     onUser(callback: (user: User | null) => void) {
-      const { data } = client.auth.onAuthStateChange((_event, session) => callback(session?.user ?? savedUser()));
+      const { data } = client.auth.onAuthStateChange((event, session) =>
+        callback(event === 'SIGNED_OUT' ? null : (session?.user ?? savedUser())),
+      );
       return () => data.subscription.unsubscribe();
     },
 
