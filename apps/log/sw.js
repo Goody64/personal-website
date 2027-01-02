@@ -3,6 +3,7 @@
 const PAGE = '__PAGE__'; // not fetched, since the server may already have one for other files
 const FILES = '__FILES__';
 const CACHE = 'log-page-__BUILD__';
+const KEPT = { cacheName: CACHE, ignoreVary: true }; // a kept file fits whatever headers the page asks with
 
 self.addEventListener('install', (event) => {
   const requests = FILES.map((file) => new Request(file, { cache: 'reload' }));
@@ -29,11 +30,11 @@ async function pageFor(request) {
   } catch {
     // No connection, so the kept page is next.
   }
-  return (await caches.match('./', { cacheName: CACHE })) ?? fetch(request);
+  return (await caches.match('./', KEPT)) ?? fetch(request);
 }
 
 /** Names of these files change with their content, so a kept one is never old. */
-const fileFor = async (request) => (await caches.match(request, { cacheName: CACHE })) ?? fetch(request);
+const fileFor = async (request) => (await caches.match(request, KEPT)) ?? fetch(request);
 
 self.addEventListener('fetch', (event) => {
   const { request } = event;

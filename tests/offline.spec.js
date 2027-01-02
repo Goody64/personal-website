@@ -17,7 +17,9 @@ const test = base.extend({
       const name = new URL(request.url, 'http://localhost').pathname.slice(1) || 'index.html';
       if (answers[name]) return answers[name](response);
       const body = await readFile(path.join('dist-test/site/log', name));
-      response.writeHead(200, { 'Content-Type': TYPES[path.extname(name)] ?? 'application/octet-stream' }).end(body);
+      const type = TYPES[path.extname(name)] ?? 'application/octet-stream';
+      // Some hosts send Vary, and the page asks for its script with an Origin where the worker does not.
+      response.writeHead(200, { 'Content-Type': type, Vary: 'Origin' }).end(body);
     });
     await new Promise((resolve) => server.listen(0, resolve));
     await use({ url: `http://localhost:${server.address().port}/`, answers });
