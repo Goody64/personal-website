@@ -475,3 +475,137 @@ test('deleting a correction while it is being refused also deletes the version t
   answer();
   await expect.poll(() => saved().length).toBe(0);
 });
+
+/** How many entries this device still has to send. */
+const left = (page) =>
+  page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith('log-waiting')).length);
+const titles = () => saved().map((e) => e.title);
+
+test('entries without a time come after the ones with a time', async ({ page, add }) => {
+  add('movie', 'Untimed');
+  add('movie', 'Evening');
+  add('movie', 'Morning');
+  change(`UPDATE entries SET start_time = CASE title WHEN 'Evening' THEN time '19:30' WHEN 'Morning' THEN time '08:00' END
+    WHERE user_id = '${OWNER}' AND date = '${DAY}';`);
+  await signIn(page, { day: DAY });
+  await expect(entry(page)).toContainText(['Morning', 'Evening', 'Untimed']);
+});
+
+test('deleting a waiting entry leaves a change from another device alone', async ({ page, add }) => {
+  void add;
+  await signIn(page, { day: DAY });
+  await loseAnswers(page, 'POST');
+  await logMovie(page, 'First');
+  await page.unroute('**/rest/v1/entries*');
+  await stopSaves(page);
+  change(`UPDATE entries SET title = 'Theirs' WHERE user_id = '${OWNER}' AND title = 'First';`);
+  await openEntry(page);
+  await button(page, 'Delete').click();
+  await expect(message(page)).toContainText('Deleted');
+  await reconnect(page);
+  await expect.poll(() => left(page)).toBe(0);
+  expect(titles()).toEqual(['Theirs']);
+  await expect(entry(page)).toContainText('Theirs');
+  await button(page, 'Undo').click();
+  await expect.poll(titles).toEqual(['First', 'Theirs']);
+});
+
+test('deleting a refused correction leaves a change from another device alone', async ({ page, add }) => {
+  void add;
+  await signIn(page, { day: DAY });
+  await loseAnswers(page, 'POST');
+  await logMovie(page, 'First');
+  await page.unroute('**/rest/v1/entries*');
+  await stopSaves(page);
+  await openEntry(page);
+  await movie(page).fill('Mine');
+  await button(page, 'Save').click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.unroute('**/rest/v1/entries*');
+  await refuseNew(page);
+  await online(page);
+  await expect(entry(page)).toContainText('Could not be saved');
+  change(`UPDATE entries SET title = 'Theirs' WHERE user_id = '${OWNER}' AND title = 'First';`);
+  await openEntry(page);
+  await button(page, 'Delete').click();
+  await expect.poll(() => left(page)).toBe(0);
+  expect(titles()).toEqual(['Theirs']);
+});
+
+test('a deleted entry does not come back on screen when the month cannot be loaded again', async ({ page, add }) => {
+  void add;
+  await signIn(page, { day: DAY });
+  await expect(page.getByText('Nothing logged.')).toBeVisible();
+  let answer;
+  const held = new Promise((resolve) => (answer = resolve));
+  await page.route('**/rest/v1/entries*', async (route) => {
+    if (route.request().method() === 'POST') await held;
+    return route.request().url().includes('date=gte') ? route.abort() : route.fallback();
+  });
+  await logMovie(page, 'The Long Orbit');
+  await openEntry(page);
+  await button(page, 'Delete').click();
+  await expect(page.getByText('Nothing logged.')).toBeVisible();
+  answer();
+  await expect.poll(() => left(page)).toBe(0);
+  await page.waitForTimeout(300); // nothing should appear, so there is nothing to wait for
+  await expect(entry(page)).toHaveCount(0);
+});
+
+test('an entry there is no room for does not hold up the others', async ({ page, add }) => {
+  void add;
+  await signIn(page, { day: DAY });
+  await loseAnswers(page, 'POST');
+  await logMovie(page, 'First');
+  await page.unroute('**/rest/v1/entries*');
+  await stopSaves(page);
+  await openEntry(page);
+  await movie(page).fill('Mine');
+  await button(page, 'Save').click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await logMovie(page, 'Second');
+  change(`UPDATE entries SET title = 'Theirs' WHERE user_id = '${OWNER}' AND title = 'First';`);
+  await page.evaluate(() => {
+    const write = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (this.getItem(key) === null) throw new DOMException('full', 'QuotaExceededError');
+      return write.call(this, key, value);
+    };
+  });
+  await expect(page.getByText('2 entries not saved yet')).toBeVisible();
+  await reconnect(page);
+  await expect(page.getByText('1 entry not saved yet')).toBeVisible();
+  expect(titles()).toEqual(['Second', 'Theirs']);
+});
+
+test('undo puts back what another tab last saved here', async ({ page, context, add }) => {
+  void add;
+  await signIn(page, { day: DAY });
+  await stopSaves(page);
+  await logMovie(page, 'First');
+  const other = await context.newPage();
+  await stopSaves(other);
+  await other.goto(`/log/#${DAY}`);
+  await openEntry(page);
+  await openEntry(other);
+  await movie(other).fill('Second');
+  await button(other, 'Save').click();
+  await expect(other.getByRole('dialog')).toHaveCount(0);
+  await button(page, 'Delete').click();
+  await expect(message(page)).toContainText('Deleted');
+  await button(page, 'Undo').click();
+  await expect(entry(page)).toContainText('Second');
+});
+
+test('a long title that could not be saved fits a small screen', async ({ page, add }) => {
+  void add;
+  await page.setViewportSize({ width: 320, height: 568 });
+  await signIn(page, { day: DAY });
+  await stopSaves(page);
+  await logMovie(page, 'O'.repeat(60));
+  await page.unroute('**/rest/v1/entries*');
+  await refuseNew(page);
+  await online(page);
+  await expect(page.getByText(/on March 10 could not be saved/)).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+});

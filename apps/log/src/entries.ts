@@ -73,6 +73,12 @@ export const isSaved = (draft: Draft, saved: Draft) => content(draft) === conten
 /** The database turned the values down, so sending them again cannot help. */
 const isRefused = ({ code }: { code: string }) => /^2[23]/.test(code);
 
+/** These entries as they are saved, deleted ones too. Null if they could not be loaded. */
+async function savedRows(client: SupabaseClient, ids: string[]): Promise<SavedRow[] | null> {
+  const { data, error } = await client.from('entries').select(`${COLUMNS}, deleted_at`).in('id', ids);
+  return error ? null : data;
+}
+
 /**
  * Adds all of them or none, and returns them as they are saved. Ones that an earlier try already
  * saved are left alone. Null means they may or may not be saved.
@@ -80,9 +86,10 @@ const isRefused = ({ code }: { code: string }) => /^2[23]/.test(code);
 async function addEntries(client: SupabaseClient, entries: NewEntry[]): Promise<SavedRow[] | 'refused' | null> {
   const { error } = await client.from('entries').upsert(entries, { onConflict: 'id', ignoreDuplicates: true });
   if (error) return isRefused(error) ? 'refused' : null;
-  const ids = entries.map(({ id }) => id);
-  const { data, error: unread } = await client.from('entries').select(`${COLUMNS}, deleted_at`).in('id', ids);
-  return unread ? null : data;
+  return savedRows(
+    client,
+    entries.map(({ id }) => id),
+  );
 }
 
 /**
@@ -132,6 +139,8 @@ export function entryCalls(client: SupabaseClient) {
         .limit(300);
       return error ? null : data;
     },
+
+    savedRows: (ids: string[]) => savedRows(client, ids),
 
     addEntries: (entries: NewEntry[]) => addEntries(client, entries),
 

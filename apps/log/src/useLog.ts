@@ -22,7 +22,9 @@ function withAdded(entries: Entry[], added: Entry[], month: string) {
   const ids = new Set(idsOf(added));
   const here = added.filter(({ date }) => monthOf(date) === month);
   const time = (entry: Entry) => entry.start_time ?? '~'; // without a time comes last
-  return [...entries.filter(({ id }) => !ids.has(id)), ...here].sort((a, b) => time(a).localeCompare(time(b)));
+  return [...entries.filter(({ id }) => !ids.has(id)), ...here].sort(
+    (a, b) => Number(time(a) > time(b)) - Number(time(a) < time(b)),
+  );
 }
 
 /** Loads the month, and recent entries for suggestions. A higher version loads them again. */
@@ -60,10 +62,18 @@ function useEntries(db: Db, month: string, version: number) {
     );
   }, []);
 
+  /** Takes deleted entries off the screen, until the rest is loaded again. */
+  const take = useCallback((ids: string[]) => {
+    const others = (entries: Entry[]) => entries.filter(({ id }) => !ids.includes(id));
+    setRecent(others);
+    setLoaded((before) => (before?.entries ? { ...before, entries: others(before.entries) } : before));
+  }, []);
+
   return {
     entries: loaded?.month === month ? loaded.entries : undefined,
     recent,
     put,
+    take,
     forget: () => setLoaded(undefined),
   };
 }
@@ -107,17 +117,20 @@ const REFUSED = 'This could not be saved. Check what you typed and try again.';
 const NO_ROOM = 'Not saved: this device has no room left. Free some space and try again.';
 const SAVING = { text: 'Saving…' };
 
-/** The waiting list, and what it adds to and hides from what is loaded. Calls back when one is off the list. */
-function useWaiting(db: Db, userId: string, put: (saved: Entry) => void, onGone: () => void) {
+/** The waiting list, and what it adds to and hides from what is loaded. Calls back with the deleted ones when some are off the list. */
+function useWaiting(db: Db, userId: string, put: (saved: Entry) => void, onGone: (deleted: string[]) => void) {
   const list = useMemo(() => waitingList(db, userId, put), [db, userId, put]);
   const raw = useSyncExternalStore(list.subscribe, list.raw);
   useEffect(() => {
-    const ids = () =>
-      Object.values(shown(list.raw())).flatMap((each) => each.map((e) => (typeof e === 'string' ? e : e.id)));
+    const ids = () => {
+      const { waiting, removed } = shown(list.raw());
+      return { removed, all: [...idsOf(waiting), ...removed] };
+    };
     let before = ids();
     return list.subscribe(() => {
       const now = ids();
-      if (before.some((id) => !now.includes(id))) onGone(); // sent from here or from another tab
+      const isGone = (id: string) => !now.all.includes(id);
+      if (before.all.some(isGone)) onGone(before.removed.filter(isGone)); // sent from here or from another tab
       before = now;
     });
   }, [list, onGone]);
@@ -159,12 +172,15 @@ function deleting({ db, list, setNotice, reload }: Parts) {
   return function remove(copies: NewEntry[], text: string) {
     const entries = copies.map(list.current);
     const waited = entries.filter(({ id }) => list.has(id));
+    let latest = waited; // another tab may have corrected them since
     const saved = idsOf(entries.filter((entry) => !waited.includes(entry)));
     // The database may have the old ids marked as deleted, so these get new ones.
-    const putBack = () => list.add(waited.map((entry) => ({ ...draftOf(entry), id: crypto.randomUUID() })));
+    const putBack = () => list.add(latest.map((entry) => ({ ...draftOf(entry), id: crypto.randomUUID() })));
     const undo = () =>
       void change({ keep: putBack, ids: saved, deleted: false, done: { text: 'Put back' }, again: undo });
-    const take = () => waited.forEach(({ id }) => list.remove(id));
+    const take = () => {
+      latest = waited.map((entry) => list.remove(entry.id) ?? entry);
+    };
     const done = { text, action: { label: 'Undo', run: undo } };
     void change({ keep: take, ids: saved, deleted: true, done, again: () => remove(copies, text) });
   };
@@ -240,8 +256,9 @@ function saving({ db, list, setNotice, reload }: Parts, failedEdits: Map<string,
 export function useLog(db: Db, userId: string, month: string) {
   const [version, setVersion] = useState(0);
   const reload = useCallback(() => setVersion((v) => v + 1), []);
-  const { entries, recent, put, forget } = useEntries(db, month, version);
-  const { list, waiting, removed } = useWaiting(db, userId, put, reload);
+  const { entries, recent, put, take, forget } = useEntries(db, month, version);
+  const onGone = useCallback((deleted: string[]) => (take(deleted), reload()), [take, reload]);
+  const { list, waiting, removed } = useWaiting(db, userId, put, onGone);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [failedEdits] = useState(() => new Map<string, Draft[]>());
 

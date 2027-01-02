@@ -117,20 +117,29 @@ async function correct({ db, store, isMine, onSaved }: Sender, item: Item, row: 
 /** Deals with an entry the database has. */
 async function finish(sender: Sender, item: Item, row: SavedRow) {
   const { store, onSaved } = sender;
-  if (item.removed) return sendDeleted(sender, item);
+  if (item.removed) return sendDeleted(sender, item, row);
   if (item.tried.length && (row.deleted_at || !isSaved(item.entry, row))) return correct(sender, item, row);
   if (!row.deleted_at) onSaved(row);
   store.settle(item);
 }
 
-async function sendDeleted({ db, store, isMine }: Sender, item: Item) {
-  if ((await isMine()) && !(await db.setDeleted([item.entry.id], true))) store.settle(item);
+/** Deletes what was logged here. What another device made of it since is not this person's to lose unseen. */
+async function sendDeleted({ db, store, isMine }: Sender, item: Item, row: SavedRow) {
+  const isOurs = [item.entry, ...item.tried].some((each) => isSaved(each, row));
+  if (row.deleted_at || !isOurs) store.settle(item);
+  else if ((await isMine()) && !(await db.setDeleted([item.entry.id], true))) store.settle(item);
 }
 
 /** Marks an entry the database turned down, unless it was changed meanwhile. */
 async function refuse(sender: Sender, item: Item) {
-  if (item.removed) return sendDeleted(sender, item); // an earlier version may be saved
-  const { store } = sender;
+  const { db, store, isMine } = sender;
+  if (item.removed) {
+    const rows = (await isMine()) ? await db.savedRows([item.entry.id]) : null;
+    const [earlier] = rows ?? [];
+    if (earlier) await sendDeleted(sender, item, earlier);
+    else if (rows) store.settle(item);
+    return;
+  }
   const now = store.find(item.entry.id);
   if (now && inOrder(now.entry) === inOrder(item.entry)) store.write({ ...now, refused: 1 });
 }
@@ -152,7 +161,11 @@ async function sendItems(sender: Sender, ids: string[]): Promise<void> {
   }
   for (const item of items) {
     const row = rows?.find(({ id }) => id === item.entry.id);
-    if (row) await finish(sender, item, row);
+    try {
+      if (row) await finish(sender, item, row);
+    } catch {
+      // There was no room to change the list. It stays for the next try, and the others go on.
+    }
   }
 }
 
@@ -213,10 +226,12 @@ export function waitingList(db: Db, userId: string, onSaved: (entry: Entry) => v
       write({ ...now, entry: corrected, tried: [...now.tried, draftOf(now.entry)], refused: 0 });
       return undefined;
     },
+    /** Takes an entry off, and returns it as it was last. */
     remove(id: string) {
       const item = find(id);
       if (item?.sent) write({ ...item, removed: 1, refused: 0 });
       else if (item) drop(item.entry.id);
+      return item?.entry;
     },
     /** Sends everything that waits, from one tab at a time. Resolves when it is done or takes long. */
     async send() {

@@ -327,6 +327,7 @@ details div .entry {
 .foot p {
   margin: 0 0 0.5rem;
   padding: 0;
+  overflow-wrap: anywhere;
 }
 .message {
   display: flex;
