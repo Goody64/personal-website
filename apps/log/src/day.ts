@@ -43,20 +43,24 @@ function useToday() {
   return today;
 }
 
-function dayInAddress() {
+function dayInAddress(today: string) {
   const day = location.hash.slice(1);
+  const openedOn: unknown = history.state?.openedOn;
+  if (openedOn && openedOn !== today) return null;
   return /^\d{4}-\d\d-\d\d$/.test(day) && localDay(dateOf(day)) === day ? day : null;
 }
 
-/** The day on screen. Any day but today is kept in the address, so a reload stays there. */
+/**
+ * The day on screen. Any day but today is kept in the address, so a reload stays there,
+ * but only until midnight: the next day always opens on today.
+ */
 export function useDay() {
   const today = useToday();
-  const [picked, setPicked] = useState(dayInAddress);
+  const [picked, setPicked] = useState(() => ({ day: dayInAddress(today), openedOn: today }));
+  const day = (picked.openedOn === today && picked.day) || today;
 
-  function pick(day: string) {
-    const other = day === today ? null : day;
-    history.replaceState(null, '', other ? `#${other}` : location.pathname);
-    setPicked(other);
-  }
-  return { today, day: picked ?? today, pick };
+  useEffect(() => {
+    history.replaceState({ openedOn: today }, '', day === today ? location.pathname : `#${day}`);
+  }, [day, today]);
+  return { today, day, pick: (to: string) => setPicked({ day: to, openedOn: today }) };
 }

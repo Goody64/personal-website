@@ -32,17 +32,18 @@ export function App({ db }: { db: Db }) {
         <p>Could not connect. You are still signed in, and your entries are safe.</p>
         <button type="button" onClick={() => location.reload()}>
           Try again
-        </button>
+        </button>{' '}
+        <SignOut db={db} />
       </div>
     );
   }
   return (
     <>
-      <header>
+      <Calendar key={session.user.id} db={db} />
+      <footer>
         <span>{session.user.email}</span>
         <SignOut db={db} />
-      </header>
-      <Calendar key={session.user.id} db={db} />
+      </footer>
     </>
   );
 }

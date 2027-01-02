@@ -7,7 +7,7 @@ import { Sheet } from './Sheet';
 import type { Log } from './useLog';
 
 function Picker({ recent, day, onPick }: { recent: Entry[]; day: string; onPick: (draft: Draft) => void }) {
-  const drafts = lately(recent, 6).map((entry) => again(entry, recent, day));
+  const drafts = lately(recent, 4).map((entry) => again(entry, recent, day));
   return (
     <>
       {!!drafts.length && (
@@ -37,31 +37,39 @@ function Picker({ recent, day, onPick }: { recent: Entry[]; day: string; onPick:
   );
 }
 
-type Props = { log: Log; day: string; entry?: Entry; onDone: (day?: string) => void };
+type Props = {
+  log: Log;
+  day: string;
+  entry?: Entry;
+  /** Closes the sheet, moving to a day if one is given. */
+  onDone: (day?: string) => void;
+  onDeleted: () => void;
+};
 
 /** Logs something new, or edits an entry. */
-export function LogSheet({ log, day, entry, onDone }: Props) {
+export function LogSheet({ log, day, entry, onDone, onDeleted }: Props) {
   const [picked, setPicked] = useState<Draft | undefined>(entry);
-  const heading = picked ? activityOf(picked.type).name : 'Log';
-  const names = log.recent.filter((e) => e.type === picked?.type).map((e) => e.title);
+  const [busy, setBusy] = useState(false);
 
   return (
-    <Sheet title={heading} onClose={() => onDone()}>
+    <Sheet
+      title={picked ? activityOf(picked.type).name : 'Log'}
+      busy={busy}
+      onClose={() => onDone()}
+      onBack={picked && !entry ? () => setPicked(undefined) : undefined}
+    >
       {picked ? (
         <EntryForm
+          log={log}
           start={picked}
-          suggestions={names}
           entry={entry}
-          onAdd={log.add}
-          onChange={log.change}
+          busy={busy}
+          setBusy={setBusy}
           onDelete={(gone) => {
             void log.remove(gone);
-            onDone();
+            onDeleted();
           }}
-          onDone={(to) => {
-            if (entry) log.reload(); // after a conflict, show the version that was kept
-            onDone(to);
-          }}
+          onDone={onDone}
         />
       ) : (
         <Picker recent={log.recent} day={day} onPick={setPicked} />

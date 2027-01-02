@@ -19,6 +19,8 @@ export type Activity = {
   title?: Field;
   /** What names an entry when that is left blank. */
   fallbacks?: string[];
+  /** Fields that stay the same when this is logged again. */
+  keep?: string[];
   fields: Field[];
 };
 
@@ -35,8 +37,7 @@ const number = (key: string, label: string, show: Field['show'], required = fals
 
 const minutes = number('duration', 'Minutes', (v) => `${v} min`);
 const dollars = (required = false) => number('amount', 'Amount ($)', (v) => `$${Number(v).toFixed(2)}`, required);
-const repeat = (word: string) =>
-  number('repeat', `${word} number, blank if first time`, (v) => `${word} ${v === true ? 1 : v}`);
+const repeat = (word: string, label: string) => number('repeat', label, (v) => `${word} ${v === true ? 1 : v}`);
 
 const WORK_KINDS = ['Meeting', 'Coding', 'Admin', 'Email', 'Review', 'Planning', 'Documentation', 'Interview'];
 const SCHOOL_KINDS = ['Assignment', 'Exam', 'Lecture', 'Study', 'Reading', 'Lab', 'Research', 'Group project'];
@@ -50,20 +51,21 @@ export const ACTIVITIES: Record<string, Activity> = {
     fields: [
       number('season', 'Season', (v) => `Season ${v}`),
       number('episode', 'Episode', (v) => `episode ${v}`),
-      repeat('Rewatch'),
+      repeat('Rewatch', 'Times watched before'),
     ],
   },
   movie: {
     name: 'Movie',
     color: 'watch',
     title: name('title', 'Movie'),
-    fields: [number('rating', 'Rating out of 10', (v) => `${v}/10`), repeat('Rewatch')],
+    fields: [number('rating', 'Rating out of 10', (v) => `${v}/10`), repeat('Rewatch', 'Times watched before')],
   },
   sports: {
     name: 'Sports',
     color: 'watch',
     title: name('event', 'Event or match'),
     fallbacks: ['sport'],
+    keep: ['sport'],
     fields: [
       name('sport', 'Sport'),
       choice('venue', 'How', ['In Person', 'TV', 'Stream', 'Online']),
@@ -71,11 +73,17 @@ export const ACTIVITIES: Record<string, Activity> = {
       text('teams', 'Teams'),
     ],
   },
-  game: { name: 'Gaming', color: 'play', title: name('game', 'Game'), fields: [minutes, repeat('Replay')] },
+  game: {
+    name: 'Gaming',
+    color: 'play',
+    title: name('game', 'Game'),
+    fields: [minutes, repeat('Replay', 'Times played before')],
+  },
   golf: {
     name: 'Golf',
     color: 'move',
     title: name('course', 'Course'),
+    keep: ['holes'],
     fields: [
       number('score', 'Score', (v) => `Shot ${v}`),
       { ...choice('holes', 'Holes', ['18', '9']), show: (v) => `${v} holes` },
@@ -97,7 +105,7 @@ export const ACTIVITIES: Record<string, Activity> = {
       number('pages', 'Pages read', (v) => `${v} pages`),
       minutes,
       { key: 'finished', label: 'Finished it', kind: 'check', show: () => 'Finished' },
-      repeat('Re-read'),
+      repeat('Re-read', 'Times read before'),
     ],
   },
   meal: {
@@ -105,6 +113,7 @@ export const ACTIVITIES: Record<string, Activity> = {
     color: 'out',
     title: text('description', 'What you ate'),
     fallbacks: ['restaurant', 'meal'],
+    keep: ['restaurant'],
     fields: [
       choice('meal', 'Meal', ['Breakfast', 'Lunch', 'Dinner', 'Snack']),
       text('restaurant', 'Restaurant'),
@@ -124,6 +133,7 @@ export const ACTIVITIES: Record<string, Activity> = {
     color: 'work',
     title: name('title', 'What you worked on'),
     fallbacks: ['project', 'subtype'],
+    keep: ['category', 'subtype', 'project'],
     fields: [
       choice('category', 'Category', ['Job', 'School', 'Personal']),
       text('subtype', 'Kind', { options: [...WORK_KINDS, ...SCHOOL_KINDS, ...OWN_KINDS] }),
@@ -135,6 +145,7 @@ export const ACTIVITIES: Record<string, Activity> = {
     name: 'Purchase',
     color: 'other',
     title: name('item', 'Item'),
+    keep: ['store'],
     fields: [dollars(true), text('store', 'Store')],
   },
   health: {
@@ -149,20 +160,34 @@ export const ACTIVITIES: Record<string, Activity> = {
 /** An activity this version does not know still shows, with its title and notes. */
 export const activityOf = (type: string): Activity => ACTIVITIES[type] ?? { name: type, color: 'other', fields: [] };
 
-/** What the title box shows: blank if the name came from a fallback. */
-export function typedTitle(type: string, title: string, details: Details) {
+type Named = { type: string; title: string; details: Details };
+
+/** What the title box shows. A name kept in the details was blank, and a fallback named the entry. */
+export function typedTitle({ type, title, details }: Named) {
   const field = activityOf(type).title;
-  return field && field.key in details ? '' : title;
+  return field && field.key in details ? String(details[field.key] ?? '') : title;
 }
 
-/** The title and details to save. A title left blank is remembered as blank, and a fallback names the entry. */
-export function named(type: string, typed: string, details: Details) {
-  const activity = activityOf(type);
-  const rest = { ...details };
-  if (activity.title) delete rest[activity.title.key];
-  if (typed.trim()) return { title: typed.trim(), details: rest };
-  const fallback = activity.fallbacks?.map((key) => String(rest[key] ?? '').trim()).find(Boolean);
-  return { title: fallback ?? activity.name, details: activity.title ? { ...rest, [activity.title.key]: '' } : rest };
+/** The name of an entry without a title. It only changes when the details that gave it do. */
+function fallbackTitle(start: Named, details: Details) {
+  const { name, fallbacks = [] } = activityOf(start.type);
+  const from = (each: Details) => fallbacks.map((key) => String(each[key] ?? '').trim()).find(Boolean) ?? name;
+  return start.title && from(details) === from(start.details) ? start.title : from(details);
+}
+
+/** The title and details to save. What was not touched keeps the exact form it was saved in. */
+export function named(start: Named, typed: string, details: Details) {
+  const key = activityOf(start.type).title?.key;
+  if (!key) return { title: start.title || activityOf(start.type).name, details };
+  const untouched = typed === typedTitle(start);
+  if (untouched && start.title && !(key in start.details)) return { title: start.title, details };
+  if (!untouched && typed.trim()) {
+    const rest = { ...details };
+    delete rest[key];
+    return { title: typed.trim(), details: rest };
+  }
+  const blank = untouched ? (start.details[key] ?? '') : '';
+  return { title: fallbackTitle(start, details), details: { ...details, [key]: blank } };
 }
 
 const isBlank = (value: unknown) => value == null || value === '' || value === false || Number(value) === 0;

@@ -42,7 +42,9 @@ function Words({ title, detail, entry }: { title: string; detail: string; entry:
 export function DayList({ entries, onOpen }: { entries: Entry[]; onOpen: (entry: Entry) => void }) {
   const one = (entry: Entry, title = entry.title) => {
     const { name } = activityOf(entry.type);
-    const detail = describe(entry) || (name === title ? '' : name);
+    // The kind is always in words too, so the color is never the only sign of it.
+    const kind = entry.type === 'tv' || name === title ? '' : name;
+    const detail = [kind, describe(entry)].filter(Boolean).join(', ') || name;
     return (
       <button type="button" className="entry" onClick={() => onOpen(entry)}>
         <Words title={title} detail={title === detail ? '' : detail} entry={entry} />

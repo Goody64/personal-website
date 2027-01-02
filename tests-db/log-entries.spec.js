@@ -78,7 +78,7 @@ test('tapping the next episode twice logs two episodes, even if suggestions cann
   await signIn(page, { day: DAY });
   const next = button(page, /Log season 2, episode 5/);
   await expect(next).toBeVisible();
-  await page.route('**/rest/v1/entries*order=date.desc*', (route) => route.abort());
+  await page.route('**/rest/v1/entries*order=created_at.desc*', (route) => route.abort());
   await next.click();
   await button(page, /Log season 2, episode 6/).click();
   await expect(button(page, /Log season 2, episode 7/)).toBeVisible();
@@ -214,4 +214,224 @@ test('a tab left open overnight moves to the new day', async ({ page, add }) => 
   await page.clock.fastForward('24:00:00');
   await expect(today).not.toHaveAttribute('aria-label', before ?? '');
   await expect(today).toHaveAttribute('aria-pressed', 'true');
+});
+
+/** Lets one kind of request reach the database, but loses the answer. */
+const loseAnswers = (page, method) =>
+  page.route('**/rest/v1/entries*', async (route) => {
+    if (route.request().method() !== method) return route.fallback();
+    await route.fetch();
+    return route.abort();
+  });
+const startLogging = async (page, activity) => {
+  await openLog(page);
+  await page.locator('.activities').getByRole('button', { name: activity, exact: true }).click();
+};
+const movie = (page) => page.getByRole('combobox', { name: 'Movie' });
+const openEntry = (page) => page.getByRole('listitem').getByRole('button').click();
+
+test('correcting the form after a lost answer leaves one entry, with the correction', async ({ page, add }) => {
+  void add;
+  await signIn(page, { day: DAY });
+  await startLogging(page, 'Movie');
+  await movie(page).fill('The Long Orbti');
+  await loseAnswers(page, 'POST');
+  await submit(page);
+  await expect(page.getByRole('alert')).toContainText('Not saved');
+  await page.unroute('**/rest/v1/entries*');
+  await movie(page).fill('The Long Orbit');
+  await submit(page);
+  await expect(page.getByRole('listitem')).toHaveText(/The Long Orbit/);
+  expect(saved()).toMatchObject([{ title: 'The Long Orbit' }]);
+});
+
+test('a form cannot be closed while it is saving, so a failure is always seen', async ({ page, add }) => {
+  void add;
+  await signIn(page, { day: DAY });
+  await startLogging(page, 'Movie');
+  await movie(page).fill('The Long Orbit');
+  let fail;
+  const held = new Promise((resolve) => (fail = resolve));
+  await page.route('**/rest/v1/entries*', async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    await held;
+    return route.abort();
+  });
+  await submit(page);
+  await expect(button(page, 'Saving…')).toBeVisible();
+  await expect(button(page, 'Cancel')).toBeDisabled();
+  for (let i = 0; i < 3; i++) await page.keyboard.press('Escape');
+  fail();
+  await expect(page.getByRole('alert')).toContainText('Not saved');
+  await expect(movie(page)).toHaveValue('The Long Orbit');
+});
+
+test('pressing Escape again and again never throws away typed text unasked', async ({ page, add }) => {
+  void add;
+  await signIn(page, { day: DAY });
+  await startLogging(page, 'Movie');
+  await movie(page).fill('Half written');
+  page.on('dialog', (dialog) => dialog.dismiss());
+  for (let i = 0; i < 4; i++) await page.keyboard.press('Escape');
+  await expect(movie(page)).toBeVisible();
+  await expect(movie(page)).toHaveValue('Half written');
+});
+
+test('an undo that fails can be tried again', async ({ page, add }) => {
+  add('movie', 'The Long Orbit');
+  await signIn(page, { day: DAY });
+  await openEntry(page);
+  await button(page, 'Delete').click();
+  await expect(button(page, 'Undo')).toBeVisible();
+  await page.route('**/rest/v1/entries*', (route) =>
+    route.request().method() === 'PATCH' ? route.abort() : route.fallback(),
+  );
+  await button(page, 'Undo').click();
+  await expect(message(page)).toContainText('Not saved');
+  await page.unroute('**/rest/v1/entries*');
+  await button(page, 'Try again').click();
+  await expect(page.getByRole('listitem')).toHaveText(/The Long Orbit/);
+  expect(saved()).toHaveLength(1);
+});
+
+test('an edit whose answer is lost is not blamed on another device', async ({ page, add }) => {
+  add('movie', 'The Long Orbit', { zebra: 1, rating: 8, aside: { b: 1, a: 2 } });
+  await signIn(page, { day: DAY });
+  await openEntry(page);
+  await page.getByLabel('Notes').fill('Loud');
+  await loseAnswers(page, 'PATCH');
+  await button(page, 'Save').click();
+  await expect(page.getByRole('alert')).toContainText('Not saved');
+  await page.unroute('**/rest/v1/entries*');
+  await button(page, 'Save').click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByRole('listitem')).toContainText('Loud');
+});
+
+test('editing the notes leaves oddly written old values alone', async ({ page, add }) => {
+  const details = { description: 42, restaurant: ' Sample Noodle Bar ', amount: '+5' };
+  add('meal', ' Sample Noodle Bar ', details);
+  await signIn(page, { day: DAY });
+  await openEntry(page);
+  await page.getByLabel('Notes').fill('Good');
+  await button(page, 'Save').click();
+  await expect(page.getByRole('listitem')).toContainText('Good');
+  expect(saved()).toMatchObject([{ title: ' Sample Noodle Bar ', notes: 'Good' }]);
+  expect(saved()[0].details).toEqual(details);
+});
+
+test('an old entry with a blank required field can still be edited', async ({ page, add }) => {
+  add('work', 'Sample project', { title: '', project: 'Sample project' });
+  await signIn(page, { day: DAY });
+  await openEntry(page);
+  await page.getByLabel('Notes').fill('Long day');
+  await button(page, 'Save').click();
+  await expect(page.getByRole('listitem')).toContainText('Long day');
+  expect(saved()).toMatchObject([{ title: 'Sample project', details: { title: '', project: 'Sample project' } }]);
+});
+
+test('a date with a mistyped year is refused', async ({ page, add }) => {
+  void add;
+  await signIn(page, { day: DAY });
+  await startLogging(page, 'Note');
+  await page.getByLabel('Title').fill('Typo');
+  await page.getByLabel('Date').fill('12031-01-01');
+  await submit(page);
+  await expect(page.getByRole('dialog')).toBeVisible();
+  expect(await page.getByLabel('Date').evaluate((input) => input.validity.rangeOverflow)).toBe(true);
+});
+
+test('a day picked yesterday is not still open today', async ({ page, add }) => {
+  void add;
+  await page.clock.install({ time: new Date() });
+  await signIn(page);
+  const today = page.locator('[aria-current="date"]');
+  await button(page, 'Previous month').click();
+  await expect(today).toHaveCount(0);
+  await page.reload();
+  await expect(button(page, 'Today')).toBeVisible(); // the same day, a reload stays put
+  await page.clock.fastForward('24:00:00');
+  await expect(today).toHaveAttribute('aria-pressed', 'true');
+
+  await button(page, 'Previous month').click();
+  await page.clock.setFixedTime(new Date(Date.now() + 3 * 86_400_000));
+  await page.reload();
+  await expect(today).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('focus moves into the form, to a problem, and back to where it was', async ({ page, add }) => {
+  add('movie', 'The Long Orbit');
+  await signIn(page, { day: DAY });
+  await expect(page.getByRole('listitem')).toBeVisible();
+  await startLogging(page, 'Movie');
+  await expect(movie(page)).toBeFocused();
+  await button(page, 'Back').click();
+  await page.locator('.activities').getByRole('button', { name: 'Note' }).click();
+  await expect(page.getByLabel('Title')).toBeFocused();
+  await button(page, 'Cancel').click();
+  await expect(button(page, 'Log')).toBeFocused();
+
+  await openEntry(page);
+  await page.getByLabel('Notes').fill('Loud');
+  await page.route('**/rest/v1/entries*', (route) => route.abort());
+  await button(page, 'Save').click();
+  const problem = page.getByRole('alert');
+  await expect(problem).toContainText('Not saved');
+  await expect(problem).toBeFocused();
+  await page.unroute('**/rest/v1/entries*');
+  await button(page, 'Save').click();
+  await expect(page.getByRole('listitem').getByRole('button')).toBeFocused();
+  await openEntry(page);
+  await button(page, 'Delete').click();
+  await expect(page.getByRole('heading', { level: 2 })).toBeFocused();
+});
+
+test('logging again brings back what stays the same', async ({ page, add }) => {
+  add('meal', 'Sample Noodle Bar', { description: '', restaurant: 'Sample Noodle Bar', amount: 18 });
+  await signIn(page, { day: '2031-03-11' });
+  await openLog(page);
+  await page.getByRole('dialog').getByRole('listitem').first().getByRole('button').click();
+  await expect(page.getByLabel('What you ate')).toHaveValue('');
+  await expect(page.getByLabel('Restaurant')).toHaveValue('Sample Noodle Bar');
+  await submit(page);
+  await expect(message(page)).toContainText('Logged Sample Noodle Bar for March 11');
+  const logged = saved().find((e) => e.date === '2031-03-11');
+  expect(logged.details).toEqual({ description: '', restaurant: 'Sample Noodle Bar' });
+});
+
+test('everything fits on a 320px phone', async ({ page, add }) => {
+  add('tv', 'A Very Long Show Name That Goes On', { season: 2, episode: 4 });
+  await page.setViewportSize({ width: 320, height: 568 });
+  await signIn(page, { day: DAY });
+  await button(page, /Log season 2, episode 5/).click();
+  await expect(button(page, 'Undo')).toBeVisible();
+  const small = () =>
+    page
+      .locator('main button, main summary, dialog button')
+      .evaluateAll((all) =>
+        all
+          .map((el) => ({ name: el.textContent, ...el.getBoundingClientRect().toJSON() }))
+          .filter((box) => box.width && (box.width < 43.5 || box.height < 43.5) && !/^\d+$/.test(box.name)),
+      );
+  expect(await small()).toEqual([]);
+  await startLogging(page, 'TV show');
+  const chips = await page.locator('.how-many button').evaluateAll((all) => all.map((el) => el.clientWidth));
+  expect(Math.min(...chips)).toBeGreaterThanOrEqual(44);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  const title = await page.locator('h1').evaluate((h1) => h1.getBoundingClientRect().height);
+  expect(title).toBeLessThan(45);
+});
+
+test('filling in an earlier day moves the next episode on too', async ({ page, add }) => {
+  add('tv', 'Harbor Lights', { season: 2, episode: 4 }, '2031-03-20');
+  await signIn(page, { day: DAY });
+  const loaded = page.waitForResponse((r) => r.url().includes('limit=300') && r.request().method() === 'GET');
+  await loaded;
+  const reloaded = page.waitForResponse((r) => r.url().includes('limit=300') && r.request().method() === 'GET');
+  await button(page, /Log season 2, episode 5/).click();
+  await reloaded;
+  await expect(page.getByRole('listitem')).toContainText('episode 5');
+  await button(page, /Log season 2, episode 6/).click();
+  await expect(page.getByRole('listitem')).toContainText('episodes');
+  expect(saved().map((e) => e.details.episode)).toEqual([4, 5, 6]);
 });

@@ -17,7 +17,8 @@ proportion. Everything around it stays black, white and quiet.
   and space. Nothing below 13px.
 - Tap targets are at least 44px. Every control shows focus and answers a press at once.
 - Motion only answers an action, and is off when the device asks for less.
-- Anything destructive can be undone, instead of asking "are you sure".
+- Anything destructive can be undone, instead of asking "are you sure". The one question
+  is before closing a form with something typed in it.
 - Words are plain and in sentence case. A button and its result share a name: "Log",
   then "Logged". Errors say what to do next.
 

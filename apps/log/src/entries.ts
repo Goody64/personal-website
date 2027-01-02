@@ -40,28 +40,53 @@ async function entriesBetween(client: SupabaseClient, first: string, last: strin
   }
 }
 
+/** Deleting only marks the entries, so it can be undone. */
+async function setDeleted(client: SupabaseClient, ids: string[], deleted: boolean): Promise<string | null> {
+  const deleted_at = deleted ? new Date().toISOString() : null;
+  const { error } = await client.from('entries').update({ deleted_at }).in('id', ids);
+  return error ? NOT_SAVED : null;
+}
+
+/** The same text for the same content, whatever order its keys are in. */
+const inOrder = (value: unknown) =>
+  JSON.stringify(value, (_key, part: unknown) =>
+    part && typeof part === 'object' && !Array.isArray(part) ? Object.fromEntries(Object.entries(part).sort()) : part,
+  );
+
+/** Whether an earlier try already saved this edit, and only its answer was lost. */
+function isSaved(draft: Draft, { id: _id, updated_at: _updated, ...saved }: Entry) {
+  const content = (each: Draft) => inOrder({ ...each, start_time: each.start_time?.slice(0, 5) ?? null });
+  return content(draft) === content(saved);
+}
+
 export function entryCalls(client: SupabaseClient) {
   return {
     /** The entries from one day to another, or null if they could not be loaded. */
     entriesBetween: (first: string, last: string) => entriesBetween(client, first, last),
 
-    /** The latest entries, newest first, for suggestions. Null if they could not be loaded. */
+    /** What was logged last, whatever day it was for, newest first. Suggestions come from it. Null if they could not be loaded. */
     async recentEntries(): Promise<Entry[] | null> {
       const { data, error } = await client
         .from('entries')
         .select(COLUMNS)
         .is('deleted_at', null)
-        .order('date', { ascending: false })
         .order('created_at', { ascending: false })
+        .order('date', { ascending: false })
         .limit(300);
       return error ? null : data;
     },
 
-    /** Adds all of them or none. Adding the same ids again changes nothing. */
+    /** Adds all of them or none. Adding the same ids again never doubles them. */
     async addEntries(entries: (Draft & { id: string })[]): Promise<string | null> {
       const { error } = await client.from('entries').insert(entries);
-      const alreadySaved = error?.code === '23505'; // the first try worked, but its answer was lost
-      return error && !alreadySaved ? NOT_SAVED : null;
+      if (!error) return null;
+      if (error.code !== '23505') return NOT_SAVED;
+      // The first try worked, but its answer was lost. They may have been deleted since.
+      return setDeleted(
+        client,
+        entries.map(({ id }) => id),
+        false,
+      );
     },
 
     /** Saves an edit, unless the entry changed since it was loaded. */
@@ -82,14 +107,10 @@ export function entryCalls(client: SupabaseClient) {
         .is('deleted_at', null)
         .maybeSingle();
       if (unread) return NOT_SAVED;
-      return theirs ? { theirs } : 'This entry was deleted on another device.';
+      if (!theirs) return 'This entry was deleted on another device.';
+      return isSaved(draft, theirs) ? null : { theirs };
     },
 
-    /** Deleting only marks the entries, so it can be undone. */
-    async setDeleted(ids: string[], deleted: boolean): Promise<string | null> {
-      const deleted_at = deleted ? new Date().toISOString() : null;
-      const { error } = await client.from('entries').update({ deleted_at }).in('id', ids);
-      return error ? NOT_SAVED : null;
-    },
+    setDeleted: (ids: string[], deleted: boolean) => setDeleted(client, ids, deleted),
   };
 }

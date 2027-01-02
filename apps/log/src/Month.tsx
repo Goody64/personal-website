@@ -7,6 +7,8 @@ const WEEKDAYS = Array.from({ length: 7 }, (_, i) => {
   return { short: date.toLocaleDateString(undefined, { weekday: 'narrow' }), long: String(i) };
 });
 
+export const countOf = ({ length }: Entry[]) => (length === 1 ? '1 entry' : `${length || 'no'} entries`);
+
 /** How much of each color a day gets, in a fixed order so that days compare. */
 function paint(entries: Entry[]) {
   return COLORS.map((color) => ({
@@ -15,21 +17,22 @@ function paint(entries: Entry[]) {
   })).filter(({ count }) => count);
 }
 
-type DayProps = { day: string; entries: Entry[]; today: boolean; picked: boolean; onPick: () => void };
+/** The entries are undefined until they are loaded. */
+type DayProps = { day: string; entries?: Entry[]; today: boolean; picked: boolean; onPick: () => void };
 
 function Day({ day, entries, today, picked, onPick }: DayProps) {
   const name = dateOf(day).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
-  const count = entries.length === 1 ? '1 entry' : `${entries.length || 'no'} entries`;
+  const count = entries && `, ${countOf(entries)}`;
   return (
     <button
       type="button"
-      className={entries.length ? 'day painted' : 'day'}
-      aria-label={`${name}, ${count}`}
+      className={entries?.length ? 'day painted' : 'day'}
+      aria-label={`${name}${count ?? ''}`}
       aria-pressed={picked}
       aria-current={today ? 'date' : undefined}
       onClick={onPick}
     >
-      {paint(entries).map(({ color, count }) => (
+      {paint(entries ?? []).map(({ color, count }) => (
         <span key={color} className={color} style={{ flexGrow: count }} />
       ))}
       <span className="number">{Number(day.slice(8))}</span>
@@ -37,7 +40,7 @@ function Day({ day, entries, today, picked, onPick }: DayProps) {
   );
 }
 
-type Props = { day: string; today: string; entries: Entry[]; onPick: (day: string) => void };
+type Props = { day: string; today: string; entries?: Entry[]; onPick: (day: string) => void };
 
 export function Month({ day, today, entries, onPick }: Props) {
   const month = monthOf(day);
@@ -47,16 +50,17 @@ export function Month({ day, today, entries, onPick }: Props) {
     undefined,
     thisYear ? { month: 'long' } : { month: 'short', year: 'numeric' },
   );
-  /** Another month opens on its first day, and the current one on today. */
+  /** The current month opens on today, a later one on its first day and an earlier one on its last. */
   const turn = (by: number) => {
     const to = shiftMonth(month, by);
-    onPick(to === monthOf(today) ? today : `${to}-01`);
+    const edge = by < 0 ? daysIn(to).at(-1) : undefined;
+    onPick(to === monthOf(today) ? today : (edge ?? `${to}-01`));
   };
 
   return (
     <section className="month" aria-label="Calendar">
       <div className="bar">
-        <h1>{title}</h1>
+        <h1 aria-live="polite">{title}</h1>
         {day !== today && (
           <button type="button" onClick={() => onPick(today)}>
             Today
@@ -79,7 +83,7 @@ export function Month({ day, today, entries, onPick }: Props) {
           <div key={each} style={i ? undefined : { gridColumnStart: dateOf(each).getDay() + 1 }}>
             <Day
               day={each}
-              entries={entries.filter((entry) => entry.date === each)}
+              entries={entries?.filter((entry) => entry.date === each)}
               today={each === today}
               picked={each === day}
               onPick={() => onPick(each)}

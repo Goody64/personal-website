@@ -1,53 +1,39 @@
-import { useState, type FormEvent } from 'react';
-import { activityOf, describe, named, typedTitle } from './activities';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { activityOf, describe, named, typedTitle, type Field } from './activities';
 import type { Draft, Entry, Problem } from './db';
 import { Control, readDetails } from './fields';
+import { HowMany, inARow } from './HowMany';
+import type { Log, Lost } from './useLog';
 
-const MOST_EPISODES = 50;
+/** What was typed, or the old value in its exact saved form if it was not touched. */
+const typedOr = (typed: string, shown: string, old: string) => (typed === shown ? old : typed);
 
 function readDraft(form: FormData, start: Draft): Draft {
   const { title, fields } = activityOf(start.type);
-  const typed = title ? String(form.get('title')) : start.title;
+  const time = String(form.get('time'));
   return {
     type: start.type,
-    ...named(start.type, typed, readDetails(fields, form, start.details)),
+    ...named(start, title ? String(form.get('title')) : start.title, readDetails(fields, form, start.details)),
     date: String(form.get('date')),
-    start_time: String(form.get('time')) || null,
-    notes: String(form.get('notes')),
+    start_time: typedOr(time, start.start_time?.slice(0, 5) ?? '', start.start_time ?? '') || null,
+    notes: typedOr(String(form.get('notes')), start.notes.replace(/\r\n?/g, '\n'), start.notes),
   };
 }
 
-/** A run of episodes becomes one entry each. */
-const inARow = (draft: Draft, count: number): Draft[] =>
-  Array.from({ length: count }, (_, i) =>
-    i ? { ...draft, details: { ...draft.details, episode: Number(draft.details.episode) + i } } : draft,
-  );
-
-function HowMany({ count, setCount }: { count: number; setCount: (count: number) => void }) {
+/** What went wrong. It takes focus, so it is seen and read out even from the end of a long form. */
+function Trouble({ children }: { children: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => box.current?.focus(), []);
   return (
-    <fieldset className="how-many">
-      <legend>How many episodes</legend>
-      {[1, 2, 3, 4, 5, 6].map((n) => (
-        <button key={n} type="button" aria-pressed={n === count} onClick={() => setCount(n)}>
-          {n}
-        </button>
-      ))}
-      <input
-        type="number"
-        aria-label="Another number of episodes"
-        min={1}
-        max={MOST_EPISODES}
-        value={count || ''}
-        required
-        onChange={(event) => setCount(Number(event.target.value))}
-      />
-    </fieldset>
+    <div ref={box} className="problem" role="alert" tabIndex={-1}>
+      {children}
+    </div>
   );
 }
 
 function Conflict({ theirs, onKeep }: { theirs: Entry; onKeep: () => void }) {
   return (
-    <div className="problem" role="alert">
+    <Trouble>
       <p>This entry was changed on another device. It now says:</p>
       <p>
         <strong>{theirs.title}</strong>
@@ -57,84 +43,52 @@ function Conflict({ theirs, onKeep }: { theirs: Entry; onKeep: () => void }) {
       <button type="button" onClick={onKeep}>
         Keep that version
       </button>
+    </Trouble>
+  );
+}
+
+type FieldsProps = { start: Draft; suggestions: string[]; editing: boolean; count: number };
+
+function Fields({ start, suggestions, editing, count }: FieldsProps) {
+  const { title, fields } = activityOf(start.type);
+  const shown = typedTitle(start);
+  /** An old entry saved without something that is now required stays editable. */
+  const required = (field: Field, value: unknown) => field.required && !(editing && !value);
+  const options = [...new Set([...suggestions, ...(title?.options ?? [])])];
+  return (
+    <>
+      {title && (
+        <Control
+          field={{ ...title, key: 'title', options, required: required(title, shown) }}
+          value={shown}
+          autoFocus={!editing && !start.title}
+        />
+      )}
+      {fields.map((field) => {
+        const value = start.details[field.key];
+        const first = field.key === 'episode' && count !== 1 ? { label: 'First episode', required: true } : {};
+        return (
+          <Control key={field.key} field={{ ...field, required: required(field, value), ...first }} value={value} />
+        );
+      })}
+    </>
+  );
+}
+
+function When({ start }: { start: Draft }) {
+  return (
+    <div className="pair">
+      <label>
+        Date
+        <input name="date" type="date" min="1000-01-01" max="9999-12-31" defaultValue={start.date} required />
+      </label>
+      <label>
+        Time
+        <input name="time" type="time" defaultValue={start.start_time?.slice(0, 5)} />
+      </label>
     </div>
   );
 }
-
-type Props = {
-  start: Draft;
-  /** Names used lately for this activity. */
-  suggestions: string[];
-  /** The entry being edited, or nothing for a new one. */
-  entry?: Entry;
-  onAdd: (drafts: Draft[]) => Promise<Problem | null>;
-  onChange: (entry: Entry, draft: Draft) => Promise<Problem | null>;
-  onDelete: (entry: Entry) => void;
-  onDone: (day?: string) => void;
-};
-
-export function EntryForm({ start, suggestions, entry, onAdd, onChange, onDelete, onDone }: Props) {
-  const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState<Problem | null>(null);
-  const [count, setCount] = useState(1);
-  const { title, fields } = activityOf(start.type);
-  const theirs = typeof problem === 'object' ? problem?.theirs : undefined;
-
-  async function save(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const draft = readDraft(new FormData(event.currentTarget), start);
-    setBusy(true);
-    const found = await (entry ? onChange(theirs ?? entry, draft) : onAdd(inARow(draft, count)));
-    setBusy(false);
-    if (found) setProblem(found);
-    else onDone(draft.date);
-  }
-
-  return (
-    <form onSubmit={save}>
-      {title && (
-        <Control
-          field={{ ...title, key: 'title', options: [...new Set([...suggestions, ...(title.options ?? [])])] }}
-          value={typedTitle(start.type, start.title, start.details)}
-        />
-      )}
-      {fields.map((field) => (
-        <Control
-          key={field.key}
-          field={field.key === 'episode' && count !== 1 ? { ...field, label: 'First episode', required: true } : field}
-          value={start.details[field.key]}
-        />
-      ))}
-      {start.type === 'tv' && !entry && <HowMany count={count} setCount={setCount} />}
-      <div className="pair">
-        <label>
-          Date
-          <input name="date" type="date" defaultValue={start.date} required />
-        </label>
-        <label>
-          Time
-          <input name="time" type="time" defaultValue={start.start_time?.slice(0, 5)} />
-        </label>
-      </div>
-      <label>
-        Notes
-        <textarea name="notes" rows={2} defaultValue={start.notes} />
-      </label>
-      {typeof problem === 'string' && (
-        <p className="problem" role="alert">
-          {problem}
-        </p>
-      )}
-      {theirs && <Conflict theirs={theirs} onKeep={() => onDone(theirs.date)} />}
-      <SaveBar busy={busy} label={saveLabel(!!entry, !!theirs)} onDelete={entry && (() => onDelete(entry))} />
-    </form>
-  );
-}
-
-const saveLabel = (editing: boolean, conflict: boolean) => {
-  if (conflict) return 'Save mine instead';
-  return editing ? 'Save' : 'Log';
-};
 
 function SaveBar({ busy, label, onDelete }: { busy: boolean; label: string; onDelete?: () => void }) {
   return (
@@ -148,5 +102,60 @@ function SaveBar({ busy, label, onDelete }: { busy: boolean; label: string; onDe
         {busy ? 'Saving…' : label}
       </button>
     </div>
+  );
+}
+
+function saveLabel(editing: boolean, conflict: boolean) {
+  if (conflict) return 'Save mine instead';
+  return editing ? 'Save' : 'Log';
+}
+
+type Props = {
+  log: Log;
+  start: Draft;
+  /** The entry being edited, or nothing for a new one. */
+  entry?: Entry;
+  busy: boolean;
+  setBusy: (busy: boolean) => void;
+  onDelete: (entry: Entry) => void;
+  onDone: (day: string) => void;
+};
+
+export function EntryForm({ log, start, entry, busy, setBusy, onDelete, onDone }: Props) {
+  const [problem, setProblem] = useState<Problem | null>(null);
+  const [count, setCount] = useState(1);
+  const lost: Lost = useRef(null);
+  const theirs = typeof problem === 'object' ? problem?.theirs : undefined;
+  const names = log.recent.filter((e) => e.type === start.type).map((e) => e.title);
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const draft = readDraft(new FormData(event.currentTarget), start);
+    setBusy(true);
+    setProblem(null);
+    const found = await (entry ? log.change(theirs ?? entry, draft) : log.add(inARow(draft, count), lost, true));
+    setBusy(false);
+    if (found) setProblem(found);
+    else onDone(draft.date);
+  }
+
+  function keepTheirs(kept: Entry) {
+    log.reload();
+    onDone(kept.date);
+  }
+
+  return (
+    <form onSubmit={save}>
+      <Fields start={start} suggestions={names} editing={!!entry} count={count} />
+      {start.type === 'tv' && !entry && <HowMany count={count} setCount={setCount} />}
+      <When start={start} />
+      <label>
+        Notes
+        <textarea name="notes" rows={2} defaultValue={start.notes} />
+      </label>
+      {typeof problem === 'string' && <Trouble>{problem}</Trouble>}
+      {theirs && <Conflict theirs={theirs} onKeep={() => keepTheirs(theirs)} />}
+      <SaveBar busy={busy} label={saveLabel(!!entry, !!theirs)} onDelete={entry && (() => onDelete(entry))} />
+    </form>
   );
 }

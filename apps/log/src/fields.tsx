@@ -7,10 +7,13 @@ function asText(value: unknown) {
   return value === true ? '1' : String(value);
 }
 
-/** An old value that is not a number, such as "120/80", is kept and edited as text. */
-const isNumber = (field: Field, value: unknown) => field.kind === 'number' && !Number.isNaN(Number(asText(value)));
+/** An old value a number box would blank, such as "120/80" or "+5", is edited as text. */
+const isNumber = (field: Field, value: unknown) =>
+  field.kind === 'number' && /^(-?(\d+|\d*\.\d+)(e[-+]?\d+)?)?$/i.test(asText(value));
 
-export function Control({ field, value }: { field: Field; value: unknown }) {
+type ControlProps = { field: Field; value: unknown; autoFocus?: boolean };
+
+export function Control({ field, value, autoFocus }: ControlProps) {
   const list = useId();
   const { key, label, options, required } = field;
   if (field.kind === 'check') {
@@ -47,6 +50,7 @@ export function Control({ field, value }: { field: Field; value: unknown }) {
         required={required}
         list={options && list}
         autoComplete="off"
+        autoFocus={autoFocus}
       />
       {options && (
         <datalist id={list}>
@@ -64,8 +68,9 @@ function readField(field: Field, form: FormData, old: unknown) {
     const checked = form.has(field.key);
     return checked === !!old ? old : checked;
   }
-  const typed = String(form.get(field.key) ?? '').trim();
-  if (typed === asText(old)) return old; // untouched values keep the exact form they were saved in
+  const raw = String(form.get(field.key) ?? '');
+  if (raw === asText(old)) return old; // untouched values keep the exact form they were saved in
+  const typed = raw.trim();
   if (!typed) return undefined;
   return field.kind === 'number' && !Number.isNaN(Number(typed)) ? Number(typed) : typed;
 }

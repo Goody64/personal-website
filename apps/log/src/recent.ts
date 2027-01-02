@@ -1,4 +1,5 @@
 // Shortcuts worked out from what was logged lately.
+import { activityOf } from './activities';
 import type { Draft, Entry } from './db';
 
 export const blankDraft = (type: string, date: string): Draft => ({
@@ -12,7 +13,7 @@ export const blankDraft = (type: string, date: string): Draft => ({
 
 const numberIn = (entry: Entry, key: string) => Number(entry.details[key]) || 0;
 
-/** The episode after the last one watched, going by the latest day the show was logged. */
+/** The episode after the last one logged, or after the furthest of several logged for the same day. */
 function nextEpisode(show: Entry, recent: Entry[]) {
   const sameDay = recent.filter((e) => e.type === 'tv' && e.title === show.title && e.date === show.date);
   const last = sameDay.reduce((a, b) => {
@@ -24,9 +25,16 @@ function nextEpisode(show: Entry, recent: Entry[]) {
   return { ...(season ? { season } : {}), ...(repeat ? { repeat } : {}), episode: numberIn(last, 'episode') + 1 };
 }
 
+/** The details that stay the same next time, and whatever named an entry without a title. */
+function kept({ type, details }: Entry) {
+  const { title, keep = [], fallbacks = [] } = activityOf(type);
+  const keys = title && title.key in details ? [...keep, title.key, ...fallbacks] : keep;
+  return Object.fromEntries(Object.entries(details).filter(([key]) => keys.includes(key)));
+}
+
 /** A new entry like a recent one. A show moves on to its next episode. */
 export function again(entry: Entry, recent: Entry[], date: string): Draft {
-  const details = entry.type === 'tv' ? nextEpisode(entry, recent) : {};
+  const details = entry.type === 'tv' ? nextEpisode(entry, recent) : kept(entry);
   return { ...blankDraft(entry.type, date), title: entry.title, details };
 }
 

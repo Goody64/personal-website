@@ -1,20 +1,21 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { describe } from './activities';
 import { dateOf, monthOf, useDay } from './day';
 import { DayList } from './DayList';
 import type { Db, Entry } from './db';
 import { LogSheet } from './LogSheet';
-import { Month } from './Month';
+import { countOf, Month } from './Month';
 import { upNext } from './recent';
-import { useLog, type Log, type Notice } from './useLog';
+import { useLog, type Log, type Lost, type Notice } from './useLog';
 
 function Message({ notice }: { notice: Notice | null }) {
   return (
-    <div className="message" role="status">
+    <div className={notice?.failed ? 'message problem' : 'message'} role="status">
       {notice && <span>{notice.text}</span>}
-      {notice?.undo && (
-        <button type="button" onClick={notice.undo}>
-          Undo
+      {notice?.action && (
+        <button type="button" onClick={notice.action.run}>
+          {notice.action.label}
         </button>
       )}
     </div>
@@ -24,12 +25,13 @@ function Message({ notice }: { notice: Notice | null }) {
 /** Logs the next episode in one tap, or opens the form for anything else. */
 function LogBar({ log, day, onLog }: { log: Log; day: string; onLog: () => void }) {
   const [busy, setBusy] = useState(false);
+  const lost: Lost = useRef(null);
   const next = upNext(log.recent, day);
 
   async function logNext() {
-    if (!next) return;
+    if (!next || busy) return;
     setBusy(true);
-    const problem = await log.add([next]);
+    const problem = await log.add([next], lost);
     if (problem) log.setNotice({ text: problem, failed: true });
     setBusy(false);
   }
@@ -37,7 +39,7 @@ function LogBar({ log, day, onLog }: { log: Log; day: string; onLog: () => void 
   return (
     <div className="log-bar">
       {next && (
-        <button type="button" disabled={busy} onClick={logNext}>
+        <button type="button" aria-disabled={busy} onClick={logNext}>
           <strong>{next.title}</strong>
           <span>Log {describe(next).replace(/^S/, 's')}</span>
         </button>
@@ -70,6 +72,8 @@ export function Calendar({ db }: { db: Db }) {
   const { today, day, pick } = useDay();
   const log = useLog(db, monthOf(day));
   const [sheet, setSheet] = useState<{ entry?: Entry } | null>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const onDay = log.entries?.filter((entry) => entry.date === day);
 
   function show(to: string) {
     log.setNotice(null);
@@ -78,10 +82,11 @@ export function Calendar({ db }: { db: Db }) {
 
   return (
     <main className="calendar">
-      <Month day={day} today={today} entries={log.entries ?? []} onPick={show} />
+      <Month day={day} today={today} entries={log.entries ?? undefined} onPick={show} />
       <section className="on-day" aria-labelledby="day-title">
-        <h2 id="day-title">
+        <h2 id="day-title" ref={heading} tabIndex={-1}>
           {dateOf(day).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}
+          {!!onDay?.length && <span className="quiet"> {countOf(onDay)}</span>}
         </h2>
         <DayEntries log={log} day={day} onOpen={(entry) => setSheet({ entry })} />
         <div className="foot">
@@ -97,6 +102,10 @@ export function Calendar({ db }: { db: Db }) {
           onDone={(to) => {
             setSheet(null);
             if (to) pick(to);
+          }}
+          onDeleted={() => {
+            flushSync(() => setSheet(null));
+            heading.current?.focus(); // the entry that had focus is about to go
           }}
         />
       )}
