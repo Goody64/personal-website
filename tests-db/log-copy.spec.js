@@ -16,6 +16,10 @@ const stopLoads = (page) =>
     route.request().method() === 'GET' ? route.fulfill({ status: 400, json: { message: 'No' } }) : route.fallback(),
   );
 
+/** Every copy of entries. The page's own files are kept apart, and stay. */
+const copies = (page) =>
+  page.evaluate(async () => (await caches.keys()).filter((name) => !name.startsWith('log-page-')));
+
 test('entries of every month show from this device until they can be loaded', async ({ page, add }) => {
   add('movie', 'The Long Orbit');
   add('book', 'Winter Almanac', {}, '2031-01-20');
@@ -64,7 +68,7 @@ test('signing out removes the copy from this device', async ({ page, add }) => {
   await expect.poll(() => copyOf(page)).toContain('The Long Orbit');
   await button(page, 'Sign out').click();
   await expect(page.getByLabel('Password')).toBeVisible();
-  await expect.poll(() => page.evaluate(() => caches.keys())).toEqual([]);
+  await expect.poll(() => copies(page)).toEqual([]);
 });
 
 test('an expired session without a connection shows the entries on this device', async ({ page, add }) => {
@@ -139,7 +143,7 @@ test('a session that was ended elsewhere leads to signing in and removes the cop
   });
   await page.reload();
   await expect(page.getByLabel('Password')).toBeVisible();
-  await expect.poll(() => page.evaluate(() => caches.keys())).toEqual([]);
+  await expect.poll(() => copies(page)).toEqual([]);
 });
 
 test('without a connection, nothing says the entries could not be loaded while the copy is read', async ({
