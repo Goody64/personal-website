@@ -35,7 +35,14 @@ export const saved = () =>
 export const button = (page, name) => page.getByRole('button', { name, exact: typeof name === 'string' });
 export const openLog = (page) => button(page, 'Log').click();
 export const submit = (page) => page.getByRole('dialog').getByRole('button', { name: 'Log', exact: true }).click();
-export const message = (page) => page.getByRole('main').getByRole('status');
+/** What just happened. The one above it says when entries may be out of date. */
+export const message = (page) => page.locator('main .message[role=status]').last();
+
+/** From the next time the page opens, no copy of the entries is found on this device. */
+export const withoutCopy = (page) =>
+  page.addInitScript(() => {
+    CacheStorage.prototype.match = async () => undefined;
+  });
 
 /** Lets one kind of request reach the database, but loses the answer. */
 export const loseAnswers = (page, method) =>

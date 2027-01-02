@@ -13,6 +13,7 @@ import {
   startLogging,
   submit,
   test,
+  withoutCopy,
 } from './log-helpers.js';
 import { OWNER, change } from './sql.js';
 
@@ -198,6 +199,7 @@ test('waiting entries show, and more can be logged, when the month cannot load',
   await expect(page.getByText('Nothing logged.')).toBeVisible();
   await page.route('**/rest/v1/entries*', (route) => route.abort());
   await logMovie(page, 'The Long Orbit');
+  await withoutCopy(page);
   await page.reload();
   await expect(page.getByRole('alert')).toContainText('could not be loaded', { timeout: 20_000 });
   await expect(entry(page)).toContainText('The Long Orbit');

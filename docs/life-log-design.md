@@ -67,8 +67,9 @@ React, TypeScript and Vite in `apps/log`.
   can be edited and deleted while they wait. Each account has its own list, and signing
   out keeps it, after asking. If another device changed an entry before a correction
   arrived, both are kept. Changing a saved entry needs a connection.
-  Opening with an expired session and no connection must say so, not look signed out.
-- Recent months and names are kept on the device and shown first, then refreshed.
+  Opening with an expired session and no connection shows the copy, not the sign-in form.
+- A copy of every entry is kept on the device and shown first, then refreshed. If that fails,
+  the page says so. Signing out removes the copy, but not entries that still wait.
 - Export everything as JSON.
 
 The visual direction is picked: see [DESIGN.md](../DESIGN.md).

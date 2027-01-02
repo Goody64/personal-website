@@ -215,7 +215,7 @@ function saving(parts: Parts, failedEdits: Map<string, Draft[]>) {
 export function useLog(db: Db, userId: string, month: string) {
   const [version, setVersion] = useState(0);
   const reload = useCallback(() => setVersion((v) => v + 1), []);
-  const { entries, recent, put, take, forget } = useLoaded(db, month, version);
+  const { entries, isOld, recent, put, take, forget } = useLoaded(db, userId, month, version);
   const onGone = useCallback((deleted: string[]) => (take(deleted), reload()), [take, reload]);
   const { list, waiting, removed } = useWaiting(db, userId, put, onGone);
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -226,6 +226,10 @@ export function useLog(db: Db, userId: string, month: string) {
     if (isBack) reload();
   }
   useSending(send, !!waiting.length || !!removed.length);
+
+  // An expired session is renewed up to a minute after the connection is back. Until then nothing loads.
+  const isMissing = isOld || entries === null;
+  useEffect(() => (isMissing ? db.onRenewed(reload) : undefined), [db, isMissing, reload]);
 
   const visible = (entry: Entry) => !removed.includes(entry.id);
   const shownEntries = useMemo(
@@ -244,6 +248,7 @@ export function useLog(db: Db, userId: string, month: string) {
   return {
     /** Undefined while loading, null if it failed. */
     entries: shownEntries,
+    isOld,
     /** The ones that are only on this device so far. */
     waiting,
     recent: [...waiting].reverse().concat(recent.filter((e) => visible(e) && !waitingIds.includes(e.id))),
@@ -252,7 +257,7 @@ export function useLog(db: Db, userId: string, month: string) {
     ...saving({ db, list, setNotice, reload, put, take }, failedEdits),
     reload,
     retry() {
-      forget();
+      if (!isOld) forget(); // what is old stays marked until it is loaded
       reload();
     },
   };

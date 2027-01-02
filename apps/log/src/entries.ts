@@ -128,7 +128,8 @@ async function changeEntry(
 export function entryCalls(client: SupabaseClient) {
   return {
     /** The entries from one day to another, or null if they could not be loaded. */
-    entriesBetween: (first: string, last: string) => entriesBetween(client, first, last),
+    entriesBetween: async (first: string, last: string) =>
+      navigator.onLine ? entriesBetween(client, first, last) : null, // at once, even if the session has expired
 
     /** What was logged last, whatever day it was for, newest first. Suggestions come from it. Null if they could not be loaded. */
     async recentEntries(): Promise<Entry[] | null> {

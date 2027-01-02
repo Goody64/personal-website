@@ -1,5 +1,5 @@
 // The only file that connects to Supabase. Sign-in is here; entries are in entries.ts.
-import { createClient, isAuthApiError, isAuthRetryableFetchError, type Session } from '@supabase/supabase-js';
+import { createClient, isAuthApiError, isAuthRetryableFetchError, type User } from '@supabase/supabase-js';
 import { entryCalls } from './entries';
 
 export type { Draft, Entry, Problem } from './entries';
@@ -17,6 +17,15 @@ function signInProblem(error: Error) {
 
 const STORAGE_KEY = 'log-auth';
 
+/** Who is signed in on this device, even if that has expired and cannot be renewed without a connection. */
+export function savedUser() {
+  try {
+    return (JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null') as { user?: User } | null)?.user ?? null;
+  } catch {
+    return null; // damaged, so signing in again is the way out
+  }
+}
+
 /** Gives up on a stalled connection, so a save never hangs. */
 const fetchInTime: typeof fetch = (input, init) =>
   fetch(input, { ...init, signal: init?.signal ?? AbortSignal.timeout(15_000) });
@@ -30,13 +39,16 @@ function connect({ url, anonKey }: { url: string; anonKey: string }) {
 
   return {
     /**
-     * Calls back with the session now and whenever it changes. Returns a function that stops it.
-     * 'offline' means a saved session has expired and could not be renewed without a connection.
+     * Calls back with who is signed in now and whenever that changes. Returns a function that stops it.
      */
-    onSession(callback: (session: Session | 'offline' | null) => void) {
-      const { data } = client.auth.onAuthStateChange((_event, session) =>
-        callback(session ?? (localStorage.getItem(STORAGE_KEY) ? 'offline' : null)),
-      );
+    onUser(callback: (user: User | null) => void) {
+      const { data } = client.auth.onAuthStateChange((_event, session) => callback(session?.user ?? savedUser()));
+      return () => data.subscription.unsubscribe();
+    },
+
+    /** Calls back when an expired session works again. Returns a function that stops it. */
+    onRenewed(callback: () => void) {
+      const { data } = client.auth.onAuthStateChange((event) => event === 'TOKEN_REFRESHED' && callback());
       return () => data.subscription.unsubscribe();
     },
 

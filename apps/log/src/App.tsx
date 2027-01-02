@@ -1,11 +1,12 @@
-import type { Session } from '@supabase/supabase-js';
+import type { User } from '@supabase/supabase-js';
 import { useEffect, useState } from 'react';
-import type { Db } from './db';
+import { removeCopies } from './copy';
+import { savedUser, type Db } from './db';
 import { Home } from './Home';
 import { SignIn } from './SignIn';
 import { waitingCount } from './waiting';
 
-function SignOut({ db, userId }: { db: Db; userId?: string }) {
+function SignOut({ db, userId }: { db: Db; userId: string }) {
   const [busy, setBusy] = useState(false);
 
   async function signOut() {
@@ -26,28 +27,21 @@ function SignOut({ db, userId }: { db: Db; userId?: string }) {
 }
 
 export function App({ db }: { db: Db }) {
-  const [session, setSession] = useState<Session | 'offline' | null>(); // undefined until it is known
-  useEffect(() => db.onSession(setSession), [db]);
+  // Who signed in here last, until it is known whether they still are. Undefined while nobody is known.
+  const [user, setUser] = useState<User | null | undefined>(() => savedUser() ?? undefined);
+  useEffect(() => db.onUser(setUser), [db]);
+  useEffect(() => {
+    if (user === null) void removeCopies(); // whoever uses this device next must not find them
+  }, [user]);
 
-  if (session === undefined) return <p role="status">Loading…</p>;
-  if (!session) return <SignIn db={db} />;
-  if (session === 'offline') {
-    return (
-      <div role="alert">
-        <p>Could not connect. You are still signed in, and your entries are safe.</p>
-        <button type="button" onClick={() => location.reload()}>
-          Try again
-        </button>{' '}
-        <SignOut db={db} />
-      </div>
-    );
-  }
+  if (user === undefined) return <p role="status">Loading…</p>;
+  if (!user) return <SignIn db={db} />;
   return (
     <>
-      <Home key={session.user.id} db={db} userId={session.user.id} />
+      <Home key={user.id} db={db} userId={user.id} />
       <footer>
-        <span>{session.user.email}</span>
-        <SignOut db={db} userId={session.user.id} />
+        <span>{user.email}</span>
+        <SignOut db={db} userId={user.id} />
       </footer>
     </>
   );

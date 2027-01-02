@@ -1,6 +1,6 @@
 // Life log v2: the library and search.
 import { expect } from '../tests/helpers.js';
-import { DAY, button, message, movie, saved, signIn, startLogging, submit, test } from './log-helpers.js';
+import { DAY, button, message, movie, saved, signIn, startLogging, submit, test, withoutCopy } from './log-helpers.js';
 import { OWNER, change } from './sql.js';
 
 const link = (page, name) => page.getByRole('main').getByRole('link', { name });
@@ -115,6 +115,7 @@ test('entries that wait are in the library, even one that cannot load', async ({
   await go(page, 'Library');
   await expect(link(page, /Movie.*Not saved yet.*1 entry/)).toBeVisible();
   await failing(page);
+  await withoutCopy(page);
   await page.reload();
   await expect(page.getByText('Your library could not be loaded.')).toBeVisible();
   await expect(link(page, /Movie.*Not saved yet.*1 entry/)).toBeVisible();
@@ -145,11 +146,12 @@ test('the calendar keeps what the library loaded when the month cannot be loaded
 
 test('a library that cannot load leaves the calendar as it was', async ({ page, add }) => {
   add('movie', 'The Long Orbit');
+  await page.route('**/rest/v1/entries*gte.0001*', (route) => route.fulfill({ status: 400, json: { message: 'No' } }));
   await signIn(page, { day: DAY });
   await expect(button(page, /The Long Orbit/)).toBeVisible();
-  await failing(page);
   await go(page, 'Library');
   await expect(page.getByText('Your library could not be loaded.')).toBeVisible();
+  await failing(page);
   await go(page, 'Calendar');
   await expect(button(page, /The Long Orbit/)).toBeVisible();
 });
@@ -230,10 +232,17 @@ test('an entry added elsewhere while the library loads is not counted twice', as
     change(`INSERT INTO entries (user_id, type, title, date) SELECT '${OWNER}', 'purchase', '${title} ' || n, '${date}'
       FROM generate_series(1, ${count}) n;`);
   many('Item', '2031-03-10', 1050);
+  const everything = '**/rest/v1/entries*gte.0001*';
+  await page.route(everything, (route) => route.fulfill({ status: 400, json: { message: 'No' } }));
+  const refused = page.waitForResponse((answer) => answer.status() === 400);
   await signIn(page, { day: DAY });
   await expect(page.getByText('1050 entries')).toBeVisible();
+  await refused; // the load in the background must not take the place of the library's
+  await page.unroute(everything);
+  let isAdded = false;
   await page.route('**/rest/v1/entries*offset=1000*', (route) => {
-    many('Early', '2031-03-09', 1);
+    if (!isAdded) many('Early', '2031-03-09', 1);
+    isAdded = true;
     return route.fallback();
   });
   await go(page, 'Library');
