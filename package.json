@@ -19,6 +19,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@fontsource-variable/familjen-grotesk": "^6.0.3",
     "@playwright/test": "^1.66.1",
     "@supabase/supabase-js": "^2.121.0",
     "@types/node": "^26.6.12",

@@ -1,5 +1,6 @@
 // Life log v2: the app shell and sign-in, against the local test database.
 import { test as base, expect } from '../tests/helpers.js';
+import { signIn } from './log-helpers.js';
 import { OWNER, OTHER, change } from './sql.js';
 
 const test = base.extend({
@@ -26,12 +27,6 @@ const localDay = (offset) => {
   return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
 };
 
-const signIn = async (page, password = 'local-test-only') => {
-  await page.goto('/log/');
-  await page.getByLabel('Email').fill('you@example.com');
-  await page.getByLabel('Password').fill(password);
-  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-};
 const signOut = (page) => page.getByRole('button', { name: 'Sign out' });
 
 test("signing in shows today's entries and lasts across a reload", async ({ page, entries }) => {
@@ -51,7 +46,7 @@ test("another account's entries are never shown", async ({ page, entries }) => {
   try {
     entries([{ title: 'Not yours', user: OTHER }]);
     await signIn(page);
-    await expect(page.getByText('Nothing logged today')).toBeVisible();
+    await expect(page.getByText('Nothing logged.')).toBeVisible();
     await expect(page.getByText('Not yours')).toHaveCount(0);
   } finally {
     change(`DELETE FROM auth.users WHERE id = '${OTHER}';`);
@@ -84,7 +79,7 @@ test('the old life log stays signed in when v2 signs out', async ({ page }) => {
 });
 
 test('a wrong password says so and keeps the email', async ({ page }) => {
-  await signIn(page, 'wrong');
+  await signIn(page, { password: 'wrong' });
   await expect(page.getByRole('alert')).toHaveText('Wrong email or password.');
   await expect(page.getByLabel('Email')).toHaveValue('you@example.com');
 });
@@ -126,6 +121,23 @@ test('signing out shows it is working while an expired session waits for a conne
   });
   await signOut(page).click();
   await expect(page.getByRole('button', { name: 'Signing out…' })).toBeDisabled();
+});
+
+test('an expired session without a connection says so instead of looking signed out', async ({ page }) => {
+  test.slow(); // the sign-in library keeps trying for about 25 seconds
+  await signIn(page);
+  await expect(signOut(page)).toBeVisible();
+  await page.route('**/auth/v1/**', (route) => route.abort());
+  await page.evaluate(() => {
+    const session = JSON.parse(localStorage.getItem('log-auth'));
+    localStorage.setItem('log-auth', JSON.stringify({ ...session, expires_at: 1 }));
+  });
+  await page.reload();
+  await expect(page.getByRole('alert')).toContainText('still signed in', { timeout: 45_000 });
+  await expect(page.getByLabel('Password')).toHaveCount(0);
+  await page.unroute('**/auth/v1/**');
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(signOut(page)).toBeVisible();
 });
 
 test('Google is offered only once it is switched on', async ({ page }) => {

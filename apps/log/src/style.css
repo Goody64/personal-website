@@ -1,33 +1,97 @@
-/* Plain on purpose: the look comes after a visual direction is picked. */
-:root {
-  color-scheme: light dark;
-  font:
-    1rem/1.5 system-ui,
-    sans-serif;
+@import '@fontsource-variable/familjen-grotesk';
+@import './tokens.css';
+
+* {
+  box-sizing: border-box;
+  min-width: 0;
 }
 body {
-  max-width: 40rem;
-  margin: 0 auto;
-  padding: 1rem;
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font:
+    1.0625rem/1.4 'Familjen Grotesk Variable',
+    system-ui,
+    sans-serif;
 }
-header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem 1rem;
+[role='status'],
+[role='alert'],
+#root > header {
+  padding: 0 1rem;
+}
+h1,
+h2,
+h3 {
+  margin: 0;
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
 }
 h1 {
-  margin: 0;
-  font-size: 1.25rem;
+  font-size: 2.5rem;
 }
-h1 + .quiet {
-  margin-left: auto;
+h2 {
+  font-size: 1.5rem;
 }
-.sign-in {
-  max-width: 20rem;
-  margin: 15vh auto 0;
+h3 {
+  margin: 1.5rem 0 0.5rem;
+  font-size: 1.125rem;
 }
-.sign-in,
+
+/* Controls */
+button,
+summary,
+input,
+select,
+textarea {
+  min-height: 2.75rem;
+  border: 0;
+  border-radius: 0;
+  background: var(--empty);
+  color: inherit;
+  font: inherit;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+button,
+summary {
+  padding: 0 1rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+button:active,
+summary:active {
+  opacity: 0.6;
+}
+button:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+@media (hover: hover) {
+  button:not(:disabled, .day):hover,
+  summary:hover {
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
+}
+:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 2px;
+}
+.main {
+  background: var(--ink);
+  color: var(--paper);
+}
+input,
+select,
+textarea {
+  width: 100%;
+  padding: 0.5rem 0.75rem;
+}
+textarea {
+  display: block;
+  resize: vertical;
+}
 form,
 label {
   display: grid;
@@ -36,23 +100,361 @@ label {
 label {
   gap: 0.25rem;
 }
-input,
-button {
+.check {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
   min-height: 2.75rem;
-  padding: 0 0.75rem;
-  font: inherit;
 }
-ul {
+.check input {
+  width: 1.5rem;
+  min-height: 1.5rem;
+  accent-color: var(--ink);
+}
+.quiet {
+  color: var(--quiet);
+}
+.sign-in {
+  display: grid;
+  gap: 1rem;
+  max-width: 22rem;
+  margin: 15vh auto 0;
+  padding: 0 1rem;
+}
+.bar {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.bar > :first-child {
+  flex: 1;
+}
+
+/* Activity colors. The text on them is always black. */
+.watch {
+  background: var(--watch);
+}
+.play {
+  background: var(--play);
+}
+.move {
+  background: var(--move);
+}
+.read {
+  background: var(--read);
+}
+.out {
+  background: var(--out);
+}
+.work {
+  background: var(--work);
+}
+.other {
+  background: var(--other);
+}
+
+/* Month */
+.calendar {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+}
+.month {
+  padding: 1rem 0.5rem 0;
+}
+.month .bar {
+  padding-left: 0.5rem;
+}
+.month .bar button {
+  min-width: 2.75rem;
+  background: none;
+}
+.month .bar button[aria-label] {
+  font-size: 1.75rem;
+  line-height: 1;
+}
+.week,
+.days {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 3px;
+}
+.week {
+  padding: 0.75rem 0 0.25rem;
+  color: var(--quiet);
+  font-size: 0.875rem;
+  text-align: center;
+}
+.day {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: clamp(3.25rem, 8.5dvh, 5.5rem);
+  padding: 0;
+}
+.day > span {
+  flex-basis: 0;
+}
+.number {
+  position: absolute;
+  top: 0.25rem;
+  left: 0.375rem;
+  color: var(--quiet);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.3;
+}
+.painted .number {
+  color: var(--on-color);
+}
+[aria-current='date'] .number {
+  top: 0;
+  left: 0;
+  padding: 0.25rem 0.375rem;
+  background: var(--ink);
+  color: var(--paper);
+}
+.day[aria-pressed='true'] {
+  z-index: 1;
+  box-shadow:
+    0 0 0 3px var(--paper),
+    0 0 0 6px var(--ink);
+}
+
+/* Day */
+.on-day {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+}
+.on-day > h2 {
+  padding: 1.5rem 1rem 0.75rem;
+}
+.on-day > p {
+  margin: 0;
+  padding: 0 1rem;
+}
+.entries {
+  margin: 0;
   padding: 0;
   list-style: none;
 }
-li {
-  display: flex;
-  justify-content: space-between;
-  gap: 1rem;
-  padding: 0.5rem 0;
+.entry {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: baseline;
+  gap: 0 1rem;
+  width: 100%;
+  min-height: 3.75rem;
+  align-content: center;
+  padding: 0.625rem 1rem;
+  background: none;
+  color: var(--on-color);
+  font-weight: 400;
+  text-align: left;
   overflow-wrap: anywhere;
 }
-.quiet {
-  opacity: 0.75;
+.entry .title {
+  font-size: 1.25rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+.entry .detail {
+  grid-column: 1 / -1;
+}
+.notes {
+  display: -webkit-box;
+  overflow: hidden;
+  white-space: pre-line;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.entry:focus-visible {
+  outline-color: var(--on-color);
+  outline-offset: -5px;
+}
+summary::-webkit-details-marker {
+  display: none;
+}
+details div .title {
+  font-size: 1.0625rem;
+  font-weight: 500;
+}
+details div .entry {
+  min-height: 2.75rem;
+  padding-left: 2rem;
+}
+.foot {
+  position: sticky;
+  bottom: 0;
+  margin-top: auto;
+  padding: 0.75rem 1rem calc(0.75rem + env(safe-area-inset-bottom));
+  background: var(--paper);
+}
+.message {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0;
+  overflow-wrap: anywhere;
+}
+.message:not(:empty) {
+  padding-bottom: 0.5rem;
+}
+.log-bar {
+  display: flex;
+  gap: 0.5rem;
+}
+.log-bar button {
+  min-height: 3.5rem;
+}
+.log-bar .main {
+  flex: 0 0 6rem;
+  margin-left: auto;
+  font-size: 1.25rem;
+}
+.log-bar button:not(.main) {
+  display: grid;
+  flex: 1;
+  align-content: center;
+  line-height: 1.25;
+  text-align: left;
+}
+.log-bar strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.log-bar span {
+  font-weight: 400;
+}
+
+.entries li + li,
+details div {
+  border-top: 3px solid var(--paper);
+}
+
+/* Log sheet */
+dialog {
+  width: min(100%, 32rem);
+  max-width: none;
+  max-height: 92dvh;
+  margin: auto auto 0;
+  padding: 1rem 1rem calc(1rem + env(safe-area-inset-bottom));
+  border: 0;
+  background: var(--paper);
+  color: var(--ink);
+  overscroll-behavior: contain;
+}
+dialog::backdrop {
+  background: var(--shade);
+}
+dialog .bar {
+  margin-bottom: 1rem;
+}
+dialog .entries {
+  margin: 0 -1rem;
+}
+.activities {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(6.5rem, 1fr));
+  gap: 3px;
+}
+.activities button {
+  padding: 0 0.5rem;
+  color: var(--on-color);
+}
+.pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1rem;
+}
+.how-many {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr) 1.5fr;
+  gap: 3px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.how-many legend {
+  padding: 0;
+}
+.how-many button {
+  padding: 0;
+}
+.how-many [aria-pressed='true'] {
+  background: var(--ink);
+  color: var(--paper);
+}
+.problem {
+  margin: 0;
+  padding: 1rem;
+  border: 3px solid var(--ink);
+}
+.problem p:first-child {
+  margin-top: 0;
+}
+.save {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  gap: 0.5rem;
+  background: var(--paper);
+}
+.save .main {
+  flex: 1;
+  min-height: 3.25rem;
+}
+
+#root > header {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 1rem;
+}
+#root > header span {
+  overflow: hidden;
+  color: var(--quiet);
+  text-overflow: ellipsis;
+}
+#root > header button {
+  background: none;
+}
+
+@media (min-width: 52rem) {
+  .calendar {
+    display: grid;
+    grid-template-columns: minmax(0, 1.5fr) minmax(20rem, 1fr);
+    gap: 2rem;
+    max-width: 80rem;
+    min-height: calc(100dvh - 2.75rem);
+    margin: 0 auto;
+    padding: 0 1rem;
+  }
+  .day {
+    height: clamp(4rem, 12.5dvh, 7.5rem);
+  }
+  .on-day > h2 {
+    padding: 1.5rem 0 1rem;
+  }
+  .foot,
+  .on-day > p {
+    padding-inline: 0;
+  }
+  dialog {
+    margin: auto;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  dialog[open] {
+    animation: rise 0.18s ease-out;
+  }
+  @keyframes rise {
+    from {
+      transform: translateY(1.5rem);
+    }
+  }
 }

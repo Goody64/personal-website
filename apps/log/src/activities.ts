@@ -1,0 +1,176 @@
+// The 16 activities and their fields. Forms, lists and colors all read this.
+
+export type Details = Record<string, unknown>;
+export type Field = {
+  key: string;
+  label: string;
+  kind: 'text' | 'number' | 'choice' | 'check';
+  /** For a choice, what to pick from. For text, suggestions. */
+  options?: string[];
+  required?: boolean;
+  /** How the value reads in a list. */
+  show?: (value: unknown) => string;
+};
+export const COLORS = ['watch', 'play', 'move', 'read', 'out', 'work', 'other'] as const;
+export type Activity = {
+  name: string;
+  color: (typeof COLORS)[number];
+  /** The field that names the entry. It is kept as the title, not in the details. */
+  title?: Field;
+  /** What names an entry when that is left blank. */
+  fallbacks?: string[];
+  fields: Field[];
+};
+
+const text = (key: string, label: string, more: Partial<Field> = {}): Field => ({ key, label, kind: 'text', ...more });
+const name = (key: string, label: string, options?: string[]) => text(key, label, { required: true, options });
+const choice = (key: string, label: string, options: string[]): Field => ({ key, label, kind: 'choice', options });
+const number = (key: string, label: string, show: Field['show'], required = false): Field => ({
+  key,
+  label,
+  kind: 'number',
+  show,
+  required,
+});
+
+const minutes = number('duration', 'Minutes', (v) => `${v} min`);
+const dollars = (required = false) => number('amount', 'Amount ($)', (v) => `$${Number(v).toFixed(2)}`, required);
+const repeat = (word: string) =>
+  number('repeat', `${word} number, blank if first time`, (v) => `${word} ${v === true ? 1 : v}`);
+
+const WORK_KINDS = ['Meeting', 'Coding', 'Admin', 'Email', 'Review', 'Planning', 'Documentation', 'Interview'];
+const SCHOOL_KINDS = ['Assignment', 'Exam', 'Lecture', 'Study', 'Reading', 'Lab', 'Research', 'Group project'];
+const OWN_KINDS = ['Side project', 'Hobby', 'Learning', 'Building', 'Writing', 'Design', 'Other'];
+
+export const ACTIVITIES: Record<string, Activity> = {
+  tv: {
+    name: 'TV show',
+    color: 'watch',
+    title: name('show', 'Show'),
+    fields: [
+      number('season', 'Season', (v) => `Season ${v}`),
+      number('episode', 'Episode', (v) => `episode ${v}`),
+      repeat('Rewatch'),
+    ],
+  },
+  movie: {
+    name: 'Movie',
+    color: 'watch',
+    title: name('title', 'Movie'),
+    fields: [number('rating', 'Rating out of 10', (v) => `${v}/10`), repeat('Rewatch')],
+  },
+  sports: {
+    name: 'Sports',
+    color: 'watch',
+    title: name('event', 'Event or match'),
+    fallbacks: ['sport'],
+    fields: [
+      name('sport', 'Sport'),
+      choice('venue', 'How', ['In Person', 'TV', 'Stream', 'Online']),
+      text('location', 'Location or platform'),
+      text('teams', 'Teams'),
+    ],
+  },
+  game: { name: 'Gaming', color: 'play', title: name('game', 'Game'), fields: [minutes, repeat('Replay')] },
+  golf: {
+    name: 'Golf',
+    color: 'move',
+    title: name('course', 'Course'),
+    fields: [
+      number('score', 'Score', (v) => `Shot ${v}`),
+      { ...choice('holes', 'Holes', ['18', '9']), show: (v) => `${v} holes` },
+    ],
+  },
+  climbing: {
+    name: 'Climbing',
+    color: 'move',
+    title: name('location', 'Gym or place'),
+    fields: [minutes, text('hardestGrade', 'Hardest grade')],
+  },
+  workout: { name: 'Workout', color: 'move', title: name('type', 'Workout'), fields: [minutes] },
+  run: { name: 'Run', color: 'move', fields: [number('distance', 'Miles', (v) => `${v} mi`, true), minutes] },
+  book: {
+    name: 'Reading',
+    color: 'read',
+    title: name('title', 'Book'),
+    fields: [
+      number('pages', 'Pages read', (v) => `${v} pages`),
+      minutes,
+      { key: 'finished', label: 'Finished it', kind: 'check', show: () => 'Finished' },
+      repeat('Re-read'),
+    ],
+  },
+  meal: {
+    name: 'Meal',
+    color: 'out',
+    title: text('description', 'What you ate'),
+    fallbacks: ['restaurant', 'meal'],
+    fields: [
+      choice('meal', 'Meal', ['Breakfast', 'Lunch', 'Dinner', 'Snack']),
+      text('restaurant', 'Restaurant'),
+      dollars(),
+    ],
+  },
+  social: {
+    name: 'Social',
+    color: 'out',
+    title: name('people', 'Who'),
+    fallbacks: ['activity'],
+    fields: [text('activity', 'What'), text('location', 'Where')],
+  },
+  event: { name: 'Event', color: 'out', title: name('title', 'Event'), fields: [text('location', 'Where')] },
+  work: {
+    name: 'Work',
+    color: 'work',
+    title: name('title', 'What you worked on'),
+    fallbacks: ['project', 'subtype'],
+    fields: [
+      choice('category', 'Category', ['Job', 'School', 'Personal']),
+      text('subtype', 'Kind', { options: [...WORK_KINDS, ...SCHOOL_KINDS, ...OWN_KINDS] }),
+      text('project', 'Project or course'),
+      minutes,
+    ],
+  },
+  purchase: {
+    name: 'Purchase',
+    color: 'other',
+    title: name('item', 'Item'),
+    fields: [dollars(true), text('store', 'Store')],
+  },
+  health: {
+    name: 'Health',
+    color: 'other',
+    title: name('metric', 'What you measured', ['Weight', 'Steps', 'Sleep (hrs)', 'Water (glasses)', 'Calories']),
+    fields: [{ ...name('value', 'Value'), kind: 'number' }],
+  },
+  note: { name: 'Note', color: 'other', title: name('title', 'Title'), fields: [] },
+};
+
+/** An activity this version does not know still shows, with its title and notes. */
+export const activityOf = (type: string): Activity => ACTIVITIES[type] ?? { name: type, color: 'other', fields: [] };
+
+/** What the title box shows: blank if the name came from a fallback. */
+export function typedTitle(type: string, title: string, details: Details) {
+  const field = activityOf(type).title;
+  return field && field.key in details ? '' : title;
+}
+
+/** The title and details to save. A title left blank is remembered as blank, and a fallback names the entry. */
+export function named(type: string, typed: string, details: Details) {
+  const activity = activityOf(type);
+  const rest = { ...details };
+  if (activity.title) delete rest[activity.title.key];
+  if (typed.trim()) return { title: typed.trim(), details: rest };
+  const fallback = activity.fallbacks?.map((key) => String(rest[key] ?? '').trim()).find(Boolean);
+  return { title: fallback ?? activity.name, details: activity.title ? { ...rest, [activity.title.key]: '' } : rest };
+}
+
+const isBlank = (value: unknown) => value == null || value === '' || value === false || Number(value) === 0;
+
+/** One line of details, such as "Season 2, episode 5". */
+export function describe({ type, title, details }: { type: string; title: string; details: Details }) {
+  return activityOf(type)
+    .fields.filter(({ key }) => !isBlank(details[key]) && details[key] !== title)
+    .map(({ key, show = String }) => show(details[key]))
+    .join(', ');
+}

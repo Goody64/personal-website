@@ -1,0 +1,18 @@
+/* Every color in the app. See DESIGN.md. */
+:root {
+  color-scheme: light dark;
+  --paper: light-dark(#fff, #000);
+  --ink: light-dark(#000, #fff);
+  --quiet: light-dark(#595959, #ababab);
+  --empty: light-dark(#ececec, #222);
+  --shade: #0009;
+
+  --on-color: #000;
+  --watch: #b49bff;
+  --play: #5fd08a;
+  --move: #ff8f5a;
+  --read: #ffd250;
+  --out: #ff8fb8;
+  --work: #8fc4ee;
+  --other: #c4c4c4;
+}

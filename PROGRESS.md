@@ -54,6 +54,8 @@ Where the rebuild stands, so a new session can pick it up.
 - [x] Claude must ask before the destructive commands listed in `.claude/settings.json`,
       even in auto mode, and its file tools cannot open secret files
 - [x] Life log v2 designed and checked by three reviewers: `docs/life-log-design.md`
+- [x] Look chosen (Painted month) and written down in `DESIGN.md`, with a check for colors
+      outside the tokens, gradients, blur and tiny text
 
 ## Next, in order
 
@@ -61,25 +63,23 @@ How every change lands: reviewers check it before the push, GitHub runs the chec
 fresh reviewers read the pull request, then it can merge. The v2 switch, hosted
 database changes and spending still need a yes each time.
 
-1. Build life log v2 from `docs/life-log-design.md`. The table, import, app
-   shell and password sign-in are built and tested locally (`apps/log`, not published).
-   Google sign-in appears by itself once it is switched on in Supabase, which waits for
-   the owner. Next are the calendar and logging, after step 2. That step also makes a
-   tab left open overnight move to the new day, and opening with an expired session and
-   no connection say so instead of looking signed out. Use a pull request per change.
-2. Pick a visual direction, then write `DESIGN.md` with shared colors, type and
-   spacing, and a check for banned patterns. Needed before life log screens.
-3. Let Claude work unattended, in this order:
+1. Build life log v2 from `docs/life-log-design.md`. The table, import, password
+   sign-in, calendar, logging, editing and undo are built and tested locally
+   (`apps/log`, not published). Google sign-in appears by itself once it is switched on
+   in Supabase, which waits for the owner. Next: logging and reading without a
+   connection (today a save without one fails, says so and keeps the form), then the
+   library and search. Use a pull request per change.
+2. Let Claude work unattended, in this order:
    - Protect `main` on GitHub: pull requests only, with both checks passing.
    - Claude reviews every pull request first, in a fresh session. Text-only changes
      can then merge alone; anything touching data, sign-in or money needs approval.
    - Run one larger task in a cloud session, which has no access to this computer or
      its secrets. Note each time it needed help, and fix that with a check.
    - Then a nightly task that opens a draft pull request.
-4. Choose the host, test it, move the domain, make the repo private, and give
+3. Choose the host, test it, move the domain, make the repo private, and give
    each app its own address.
-5. Redesign the portfolio and travel.
-6. Design the money app.
+4. Redesign the portfolio and travel.
+5. Design the money app.
 
 ## Ideas, not decided
 
