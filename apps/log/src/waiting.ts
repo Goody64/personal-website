@@ -64,16 +64,14 @@ function storeFor(prefix: string) {
     localStorage.setItem(keyOf(item.entry.id), JSON.stringify(item));
     tell();
   };
-  /** New ids of corrections that became their own entries, for forms and messages that know the old one. */
+  /** New ids of corrections that became their own entries. The old ids belong to the other device's versions. */
   const moved = new Map<string, string>();
-  const idOf = (id: string) => moved.get(id) ?? id;
-  const find = (id: string) => items().find((item) => item.entry.id === idOf(id));
+  const find = (id: string) => items().find((item) => item.entry.id === id);
   const content = ({ entry, removed }: Item) => inOrder([entry, removed]);
 
   return {
     items,
     moved,
-    idOf,
     find,
     write,
     drop,
@@ -163,7 +161,7 @@ async function sendAll(sender: Sender) {
   const done = new Set<string>();
   // Again for ones added meanwhile, and for corrections that became their own entries.
   for (;;) {
-    const next = store.items().filter((item) => !item.refused && !done.has(item.entry.id));
+    const next = store.items().filter((item) => (!item.refused || item.removed) && !done.has(item.entry.id));
     if (!next.length || !navigator.onLine) return;
     const now = next.slice(0, MOST_AT_ONCE).map(({ entry }) => entry.id);
     now.forEach((id) => done.add(id));
@@ -179,14 +177,19 @@ export function waitingList(db: Db, userId: string, onSaved: (entry: Entry) => v
   const { items, find, write, drop } = store;
   const sender = { db, store, onSaved, isMine: async () => (await db.userId()) === userId };
   const markLate = () => items().forEach((item) => item.late || write({ ...item, late: 1 }));
+  /** The id now of an entry that waited under this one. */
+  const idOf = (id: string) => store.moved.get(id) ?? id;
   const has = (id: string) => !!find(id) && !find(id)?.removed;
 
   return {
     raw: store.raw,
     subscribe: store.subscribe,
     has,
-    /** The id an entry has now. */
-    idOf: store.idOf,
+    idOf,
+    /** An entry with the id it has now. Only a copy made while it waited can have an older one. */
+    current<T extends NewEntry & { updated_at?: string }>(entry: T): T {
+      return (entry.updated_at ?? NO_VERSION) === NO_VERSION ? { ...entry, id: idOf(entry.id) } : entry;
+    },
     isRefused: (id: string) => !!find(id)?.refused,
     /** Adds all of them, or throws if there is no room. */
     add(entries: NewEntry[]) {

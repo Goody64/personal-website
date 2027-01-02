@@ -156,16 +156,17 @@ function deleting({ db, list, setNotice, reload }: Parts) {
     await list.send();
   }
 
-  return function remove(entries: NewEntry[], text: string) {
+  return function remove(copies: NewEntry[], text: string) {
+    const entries = copies.map(list.current);
     const waited = entries.filter(({ id }) => list.has(id));
-    const saved = idsOf(entries.filter((entry) => !waited.includes(entry))).map(list.idOf);
+    const saved = idsOf(entries.filter((entry) => !waited.includes(entry)));
     // The database may have the old ids marked as deleted, so these get new ones.
     const putBack = () => list.add(waited.map((entry) => ({ ...draftOf(entry), id: crypto.randomUUID() })));
     const undo = () =>
       void change({ keep: putBack, ids: saved, deleted: false, done: { text: 'Put back' }, again: undo });
     const take = () => waited.forEach(({ id }) => list.remove(id));
     const done = { text, action: { label: 'Undo', run: undo } };
-    void change({ keep: take, ids: saved, deleted: true, done, again: () => remove(entries, text) });
+    void change({ keep: take, ids: saved, deleted: true, done, again: () => remove(copies, text) });
   };
 }
 
@@ -203,27 +204,32 @@ function saving({ db, list, setNotice, reload }: Parts, failedEdits: Map<string,
       return NO_ROOM;
     }
     await list.send();
-    if (!list.isRefused(entry.id)) return null;
-    list.edit({ ...draft, id: entry.id }, entry);
+    const id = list.idOf(entry.id);
+    if (!list.isRefused(id)) return null;
+    try {
+      list.edit({ ...draft, id }, entry);
+    } catch {
+      return NO_ROOM; // it stays on the list as refused
+    }
     return REFUSED;
   }
 
   async function changeSaved(entry: Entry, draft: Draft) {
     const tried = failedEdits.get(entry.id) ?? [];
-    const problem = await db.changeEntry({ ...entry, id: list.idOf(entry.id) }, draft, [...tried, entry]);
+    const problem = await db.changeEntry(entry, draft, [...tried, entry]);
     if (typeof problem === 'string') failedEdits.set(entry.id, [...tried, draft]);
     else if (!problem) failedEdits.delete(entry.id);
     return problem;
   }
 
-  async function change(entry: Entry, draft: Draft): Promise<Problem | null> {
-    const problem = await (list.has(entry.id) ? changeWaiting : changeSaved)(entry, draft);
+  async function change(copy: Entry, draft: Draft): Promise<Problem | null> {
+    const entry = list.current(copy);
+    const waited = list.has(entry.id);
+    const problem = await (waited ? changeWaiting : changeSaved)(entry, draft);
     if (problem) return problem;
     const text = `Saved ${draft.title}`;
-    setNotice({
-      text: list.has(entry.id) ? 'Kept your change on this device' : text,
-      whenSaved: { text, ids: [entry.id] },
-    });
+    const kept = { text: 'Kept your change on this device', whenSaved: { text, ids: [entry.id] } };
+    setNotice(waited && list.has(list.idOf(entry.id)) ? kept : { text });
     reload();
     return null;
   }

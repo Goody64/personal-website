@@ -127,6 +127,18 @@ test('a correction never overwrites a change from another device: both are kept'
   await expect.poll(() => saved().map((e) => e.title)).toEqual(['Mine', 'Theirs']);
   await expect(entry(page)).toHaveCount(2);
   await expect(page.getByText(WAITING)).toHaveCount(0);
+
+  // Each one is still its own entry afterwards.
+  const theirs = entry(page).filter({ hasText: 'Theirs' }).getByRole('button');
+  await theirs.click();
+  await movie(page).fill('Theirs again');
+  await button(page, 'Save').click();
+  await expect(message(page)).toContainText('Saved Theirs again');
+  await expect.poll(() => saved().map((e) => e.title)).toEqual(['Mine', 'Theirs again']);
+  await theirs.click();
+  await button(page, 'Delete').click();
+  await expect(message(page)).toContainText('Deleted Theirs again');
+  await expect.poll(() => saved().map((e) => e.title)).toEqual(['Mine']);
 });
 
 test('two tabs send a waiting entry once, and a deleted one stays deleted', async ({ page, context, add }) => {
@@ -435,4 +447,31 @@ test('a refused entry does not stop a later one from saying it was logged', asyn
   await reconnect(page);
   await expect(message(page)).toContainText('Logged Second');
   await expect(page.getByText('First on March 10 could not be saved')).toBeVisible();
+});
+
+test('deleting a correction while it is being refused also deletes the version that was saved', async ({
+  page,
+  add,
+}) => {
+  void add;
+  await signIn(page, { day: DAY });
+  await loseAnswers(page, 'POST');
+  await logMovie(page, 'First');
+  await page.unroute('**/rest/v1/entries*');
+  let answer;
+  const held = new Promise((resolve) => (answer = resolve));
+  await page.route('**/rest/v1/entries*', async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    await held;
+    return route.fulfill({ status: 400, json: { code: '23514', message: 'refused' } });
+  });
+  await openEntry(page);
+  await movie(page).fill('Second');
+  await button(page, 'Save').click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await openEntry(page);
+  await button(page, 'Delete').click();
+  await expect(page.getByText('Nothing logged.')).toBeVisible();
+  answer();
+  await expect.poll(() => saved().length).toBe(0);
 });
