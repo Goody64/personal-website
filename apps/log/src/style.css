@@ -1,0 +1,58 @@
+/* Plain on purpose: the look comes after a visual direction is picked. */
+:root {
+  color-scheme: light dark;
+  font:
+    1rem/1.5 system-ui,
+    sans-serif;
+}
+body {
+  max-width: 40rem;
+  margin: 0 auto;
+  padding: 1rem;
+}
+header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+}
+h1 {
+  margin: 0;
+  font-size: 1.25rem;
+}
+h1 + .quiet {
+  margin-left: auto;
+}
+.sign-in {
+  max-width: 20rem;
+  margin: 15vh auto 0;
+}
+.sign-in,
+form,
+label {
+  display: grid;
+  gap: 1rem;
+}
+label {
+  gap: 0.25rem;
+}
+input,
+button {
+  min-height: 2.75rem;
+  padding: 0 0.75rem;
+  font: inherit;
+}
+ul {
+  padding: 0;
+  list-style: none;
+}
+li {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.5rem 0;
+  overflow-wrap: anywhere;
+}
+.quiet {
+  opacity: 0.75;
+}

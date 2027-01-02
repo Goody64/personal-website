@@ -25,3 +25,11 @@ test('life log stands alone', async ({ page }) => {
   await logMovie(page, 'Standalone Movie');
   await expectMovieSaved(page, 'Standalone Movie');
 });
+
+test('life log v2 stands alone and says when it has no database', async ({ page }) => {
+  for (const address of [at('log'), '/log/']) {
+    await page.goto(address);
+    await expect(page).toHaveTitle('Life log');
+    await expect(page.getByRole('alert')).toContainText('No database');
+  }
+});

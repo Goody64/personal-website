@@ -52,7 +52,7 @@ covers screens, data and sign-in.
 
 React, TypeScript and Vite in `apps/log`.
 
-- Opens on today. Picking a recent show fills in the season and next episode. A range
+- Opens on today, including when a tab left open overnight is used again. Picking a recent show fills in the season and next episode. A range
   of episodes saves one row each, all or none. After saving, it stays on the day.
 - Tested targets on a phone: six episodes of a recent show in 6 taps, anything else in
   5 plus typing.
@@ -62,6 +62,7 @@ React, TypeScript and Vite in `apps/log`.
 - One search covers every activity, including notes and places, and works on a phone.
 - New entries can always be added. Without a connection they wait in the browser,
   marked "not saved", and send themselves later. Changing a saved entry needs a connection.
+  Opening with an expired session and no connection must say so, not look signed out.
 - Recent months and names are kept on the device and shown first, then refreshed.
 - Export everything as JSON.
 

@@ -12,5 +12,7 @@ apps/**
 !apps/life/
 !apps/life/js/
 !apps/life/js/html.js
+!apps/log/
+!apps/log/**
 *.md
 *.html

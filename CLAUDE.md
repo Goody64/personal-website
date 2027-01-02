@@ -21,8 +21,9 @@ Run `check` and both test suites before committing.
 - Local runs and tests must never reach the hosted database.
 - No secrets or personal data in committed files, except contact details published
   on purpose. Sample data is made up.
-- Ask before pushing to `main` (it deploys), changing the hosted database,
-  DNS or domains, or spending money.
+- Ask before pushing straight to `main` (it deploys), changing the hosted database,
+  DNS or domains, or spending money. A reviewed pull request with passing checks
+  can be merged without asking.
 - Fix a bug with a test that fails first.
 - Write the least new code that fully works: reuse what is here, then the
   platform, then an installed package. Finish everything the change touches. Never

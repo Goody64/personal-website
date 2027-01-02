@@ -1,5 +1,8 @@
 import js from '@eslint/js';
+import reactHooks from 'eslint-plugin-react-hooks';
 import globals from 'globals';
+import tseslint from 'typescript-eslint';
+import { readDbError } from './scripts/lint-db-errors.mjs';
 
 // Written before the limits below. Remove a file from this list when it is rewritten.
 const OLD_FILES = [
@@ -8,9 +11,6 @@ const OLD_FILES = [
   'apps/life/js/lifeerp-extensions.js',
   'apps/travel/js/travel.js',
 ];
-
-const DB_CALL = 'AwaitExpression:has(MemberExpression[property.name=/^(select|insert|update|upsert|delete|rpc)$/])';
-const DB_ERROR = 'Read `error` from this database call and tell the user when it fails.';
 
 export default [
   {
@@ -51,6 +51,8 @@ export default [
       },
     },
   },
+  ...tseslint.configs.recommended.map((config) => ({ ...config, files: ['apps/**/*.{ts,tsx}'] })),
+  { ...reactHooks.configs.flat.recommended, files: ['apps/**/*.{ts,tsx}'] },
   {
     rules: {
       eqeqeq: ['error', 'always', { null: 'ignore' }],
@@ -64,7 +66,9 @@ export default [
   {
     files: ['apps/**', 'scripts/**', '.claude/**'],
     ignores: OLD_FILES,
+    plugins: { local: { rules: { 'read-db-error': readDbError } } },
     rules: {
+      'local/read-db-error': 'error',
       'max-lines': ['error', { max: 300, skipBlankLines: true, skipComments: true }],
       'max-lines-per-function': ['error', { max: 60, skipBlankLines: true, skipComments: true }],
       complexity: ['error', 12],
@@ -80,12 +84,20 @@ export default [
           selector: 'CallExpression > MemberExpression.callee[property.name="insertAdjacentHTML"]',
           message: 'Use append() with elements. Raw HTML can run code from saved text.',
         },
-        { selector: `ExpressionStatement > ${DB_CALL}`, message: DB_ERROR },
         {
-          selector: `VariableDeclarator[id.type="ObjectPattern"]:not(:has(ObjectPattern > Property[key.name="error"])) > ${DB_CALL}.init`,
-          message: DB_ERROR,
+          selector: 'JSXAttribute[name.name="dangerouslySetInnerHTML"]',
+          message: 'Render text or elements. Raw HTML can run code from saved text.',
         },
       ],
+    },
+  },
+  {
+    // TypeScript already reports these, and knows about types.
+    files: ['apps/**/*.{ts,tsx}'],
+    rules: {
+      'no-undef': 'off',
+      'no-unused-vars': 'off',
+      '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_', caughtErrors: 'none' }],
     },
   },
   {
