@@ -123,6 +123,23 @@ test('suggestions that could not be refreshed are marked as old', async ({ page,
   await expect(page.getByText(OLD)).toBeVisible();
 });
 
+test('suggestions do not come back from the copy when every entry was deleted elsewhere', async ({ page, add }) => {
+  add('movie', 'The Long Orbit');
+  await signIn(page, { day: DAY });
+  await expect.poll(() => copyOf(page)).toMatch(/"recent":.*The Long Orbit/);
+  await page.route('**/rest/v1/entries*', (route) => route.fulfill({ json: [] }));
+  await page.addInitScript(() => {
+    const match = CacheStorage.prototype.match;
+    CacheStorage.prototype.match = async function (...args) {
+      await new Promise((resolve) => setTimeout(resolve, 500)); // so the entries are there before the copy
+      return match.apply(this, args);
+    };
+  });
+  await page.reload();
+  await expect(page.getByText('Nothing logged.')).toBeVisible();
+  await expect.poll(() => copyOf(page)).not.toContain('The Long Orbit');
+});
+
 test('a damaged saved session leads to signing in', async ({ page }) => {
   await page.goto('/log/');
   await page.evaluate(() => localStorage.setItem('log-auth', '{"user":'));
