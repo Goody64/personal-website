@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react';
 import { dateOf } from './day';
 import type { Entry } from './db';
 import { counted } from './groups';
@@ -34,19 +34,34 @@ function NotSaved({ waiting }: { waiting: Entry[] }) {
   );
 }
 
+type Heading = RefObject<HTMLHeadingElement | null>;
+
+/** Says that the entries may have changed since. Focus goes to the heading when the button goes away with it. */
+function Old({ log, heading }: { log: Log; heading: Heading }) {
+  const refresh = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    const button = refresh.current;
+    const title = heading.current;
+    return () => {
+      if (button === document.activeElement) title?.focus({ preventScroll: true });
+    };
+  }, [heading]);
+  return (
+    <>
+      <span>{log.isRefreshing ? 'Refreshing…' : 'Could not refresh, so this may be out of date.'}</span>
+      <button ref={refresh} type="button" onClick={log.retry}>
+        Refresh
+      </button>
+    </>
+  );
+}
+
 /** What just happened and what still waits, always in view. */
-export function Foot({ log, children }: { log: Log; children?: ReactNode }) {
+export function Foot({ log, heading, children }: { log: Log; heading: Heading; children?: ReactNode }) {
   return (
     <div className="foot">
       <div className="message" role="status">
-        {log.isOld && (
-          <>
-            <span>Could not refresh, so this may be out of date.</span>
-            <button type="button" onClick={log.retry}>
-              Refresh
-            </button>
-          </>
-        )}
+        {log.isOld && <Old log={log} heading={heading} />}
       </div>
       <NotSaved waiting={log.waiting} />
       <Message notice={log.notice} />

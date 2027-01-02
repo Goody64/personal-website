@@ -55,18 +55,20 @@ const NONE: Entry[] = []; // always the same one, so nothing is drawn or kept ag
 function useRecent(db: Db, version: number) {
   const [recent, setRecent] = useState<Entry[]>(); // undefined until they are known, since there can be none
   const [isOld, setIsOld] = useState(false);
+  const [tried, setTried] = useState<number>();
   useEffect(() => {
     let current = true;
     void db.recentEntries().then((entries) => {
       if (!current) return;
       setIsOld(!entries);
+      setTried(version);
       if (entries) setRecent(entries); // without them there are only fewer suggestions
     });
     return () => {
       current = false;
     };
   }, [db, version]);
-  return { recent: recent ?? NONE, setRecent, isOld: isOld && !!recent?.length };
+  return { recent: recent ?? NONE, setRecent, isOld: isOld && !!recent?.length, isLoading: tried !== version };
 }
 
 /** Reads the copy on this device once, and writes it whenever all of it is known. Returns whether it was read. */
@@ -98,7 +100,8 @@ export function useLoaded(db: Db, userId: string, month: string, version: number
   /** What came from the database on this visit: nothing yet, a month, or everything. */
   const [fresh, setFresh] = useState<string>();
   const [failed, setFailed] = useState<string>();
-  const { recent, setRecent, isOld: isRecentOld } = useRecent(db, version);
+  const [tried, setTried] = useState<number>();
+  const { recent, setRecent, ...last } = useRecent(db, version);
 
   const show = useCallback((of: string, entries: Entry[]) => {
     setLoaded((before) => updated(before, of, entries));
@@ -109,6 +112,7 @@ export function useLoaded(db: Db, userId: string, month: string, version: number
     void load(db, month).then((entries) => {
       if (!current) return;
       setFailed(entries ? undefined : month);
+      setTried(version);
       if (entries) show(month, entries); // otherwise what is there stays
     });
     return () => {
@@ -155,6 +159,7 @@ export function useLoaded(db: Db, userId: string, month: string, version: number
   }, [loaded, failed, month, isCopyRead]);
 
   /** The last try to load them failed, so they may have changed elsewhere since. */
-  const isOld = !!entries && (!!failed || isRecentOld);
-  return { entries, isOld, recent, put, take, forget: () => setFailed(undefined) };
+  const isOld = !!entries && (!!failed || last.isOld);
+  const isRefreshing = isOld && (tried !== version || last.isLoading);
+  return { entries, isOld, isRefreshing, recent, put, take, forget: () => setFailed(undefined) };
 }

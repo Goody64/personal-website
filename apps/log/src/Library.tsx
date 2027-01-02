@@ -260,7 +260,7 @@ export function Library({ log, place, today, heading, typed, setTyped, onOpen }:
   return (
     <main className="library">
       {pages()}
-      <Foot log={log} />
+      <Foot log={log} heading={heading} />
     </main>
   );
 }

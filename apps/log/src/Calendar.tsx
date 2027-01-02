@@ -1,4 +1,4 @@
-import { useState, type Ref } from 'react';
+import { useState, type RefObject } from 'react';
 import { describe } from './activities';
 import { dateOf, type useDay } from './day';
 import { DayList } from './DayList';
@@ -58,7 +58,7 @@ function DayEntries({ log, day, onOpen }: { log: Log; day: string; onOpen: (entr
 type Props = {
   log: Log;
   days: ReturnType<typeof useDay>;
-  heading: Ref<HTMLHeadingElement>;
+  heading: RefObject<HTMLHeadingElement | null>;
   /** Opens the form, with an entry or for a new one. */
   onOpen: (entry?: Entry) => void;
 };
@@ -81,7 +81,7 @@ export function Calendar({ log, days, heading, onOpen }: Props) {
           {!!onDay?.length && <span className="quiet"> {countOf(onDay)}</span>}
         </h2>
         <DayEntries log={log} day={day} onOpen={onOpen} />
-        <Foot log={log}>
+        <Foot log={log} heading={heading}>
           <LogBar log={log} day={day} onLog={() => onOpen()} />
         </Foot>
       </section>
