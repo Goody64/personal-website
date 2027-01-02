@@ -67,9 +67,9 @@ database changes and spending still need a yes each time.
    sign-in, calendar, logging, editing and undo are built and tested locally
    (`apps/log`, not published). New entries wait on the device without a connection and
    send themselves. Google sign-in appears by itself once it is switched on
-   in Supabase, which waits for the owner. Next: the
-   library and search, then opening the app and reading without a connection (today the
-   page itself needs one to open). Use a pull request per change.
+   in Supabase, which waits for the owner. The library groups and totals every activity,
+   and one search covers them all. Next: opening the app and reading without a
+   connection (today the page itself needs one to open). Use a pull request per change.
 2. Let Claude work unattended, in this order:
    - Protect `main` on GitHub: pull requests only, with both checks passing.
    - Claude reviews every pull request first, in a fresh session. Text-only changes

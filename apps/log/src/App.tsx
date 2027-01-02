@@ -1,7 +1,7 @@
 import type { Session } from '@supabase/supabase-js';
 import { useEffect, useState } from 'react';
-import { Calendar } from './Calendar';
 import type { Db } from './db';
+import { Home } from './Home';
 import { SignIn } from './SignIn';
 import { waitingCount } from './waiting';
 
@@ -44,7 +44,7 @@ export function App({ db }: { db: Db }) {
   }
   return (
     <>
-      <Calendar key={session.user.id} db={db} userId={session.user.id} />
+      <Home key={session.user.id} db={db} userId={session.user.id} />
       <footer>
         <span>{session.user.email}</span>
         <SignOut db={db} userId={session.user.id} />

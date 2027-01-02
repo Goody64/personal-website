@@ -28,7 +28,7 @@ const timeOf = (entry: Entry) =>
   entry.start_time &&
   new Date(`2000-01-01T${entry.start_time}`).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
 
-function NotSaved({ entries }: { entries: Entry[] }) {
+export function NotSaved({ entries }: { entries: Entry[] }) {
   const states = entries.map((entry) => entry.waiting);
   if (!states.some(Boolean)) return null;
   return <strong className="detail">{states.includes('refused') ? 'Could not be saved' : 'Not saved yet'}</strong>;

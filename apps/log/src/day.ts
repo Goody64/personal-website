@@ -52,15 +52,21 @@ function dayInAddress(today: string) {
 
 /**
  * The day on screen. Any day but today is kept in the address, so a reload stays there,
- * but only until midnight: the next day always opens on today.
+ * but only until midnight: the next day always opens on today. Another screen uses the address itself.
  */
-export function useDay() {
+export function useDay(isOnScreen: boolean) {
   const today = useToday();
   const [picked, setPicked] = useState(() => ({ day: dayInAddress(today), openedOn: today }));
+  const [wasOnScreen, setWasOnScreen] = useState(isOnScreen);
+  if (wasOnScreen !== isOnScreen) {
+    setWasOnScreen(isOnScreen);
+    if (isOnScreen) setPicked({ day: dayInAddress(today), openedOn: today }); // after Back, or the link to it
+  }
   const day = (picked.openedOn === today && picked.day) || today;
 
   useEffect(() => {
+    if (!isOnScreen) return;
     history.replaceState({ openedOn: today }, '', day === today ? location.pathname : `#${day}`);
-  }, [day, today]);
+  }, [day, today, isOnScreen]);
   return { today, day, pick: (to: string) => setPicked({ day: to, openedOn: today }) };
 }

@@ -25,6 +25,8 @@ export type Problem = string | { theirs: Entry };
 /** Loads a page at a time. */
 async function entriesBetween(client: SupabaseClient, first: string, last: string): Promise<Entry[] | null> {
   const all: Entry[] = [];
+  // Once each, because one added elsewhere meanwhile moves the last one on to the next page.
+  const each = () => [...new Map(all.map((entry) => [entry.id, entry])).values()];
   for (;;) {
     const { data, error } = await client
       .from('entries')
@@ -39,7 +41,7 @@ async function entriesBetween(client: SupabaseClient, first: string, last: strin
       .range(all.length, all.length + PAGE - 1);
     if (error) return null;
     all.push(...data);
-    if (data.length < PAGE) return all;
+    if (data.length < PAGE) return each();
   }
 }
 

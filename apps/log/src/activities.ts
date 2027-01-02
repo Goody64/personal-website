@@ -10,6 +10,8 @@ export type Field = {
   required?: boolean;
   /** How the value reads in a list. */
   show?: (value: unknown) => string;
+  /** What the filled in values add up to in the library, or nothing. `count` is how many entries there are. */
+  total?: (values: unknown[], count: number) => string;
 };
 export const COLORS = ['watch', 'play', 'move', 'read', 'out', 'work', 'other'] as const;
 export type Activity = {
@@ -19,6 +21,10 @@ export type Activity = {
   title?: Field;
   /** What names an entry when that is left blank. */
   fallbacks?: string[];
+  /** What one entry is called in the library, and several. */
+  each?: [one: string, many: string];
+  /** What the library groups by, if not the title. */
+  group?: (details: Details) => string;
   /** Fields that stay the same when this is logged again. */
   keep?: string[];
   fields: Field[];
@@ -35,40 +41,88 @@ const number = (key: string, label: string, show: Field['show'], required = fals
   required,
 });
 
-const minutes = number('duration', 'Minutes', (v) => `${v} min`);
+/** Rounded, because adding up decimals leaves crumbs such as 5.300000000000001. */
+const sum = (values: unknown[]) => Math.round(values.reduce((all: number, v) => all + (Number(v) || 0), 0) * 10) / 10;
+function time(values: unknown[]) {
+  const all = sum(values);
+  const hours = sum([all / 60]);
+  if (!all) return '';
+  return all < 60 ? `${all} min` : `${hours} ${hours === 1 ? 'hour' : 'hours'}`;
+}
+/** How often each value comes up, such as "Coding 3, Email 1". */
+function tally(values: unknown[], count: number) {
+  const counts = new Map<string, number>();
+  if (!values.length) return '';
+  const blank = Array<string>(count - values.length).fill('Other');
+  for (const value of [...values, ...blank]) counts.set(String(value), (counts.get(String(value)) ?? 0) + 1);
+  return [...counts]
+    .sort(([, a], [, b]) => b - a)
+    .map(([value, count]) => `${value} ${count}`)
+    .join(', ');
+}
+/** An episode without a season counts as the first. */
+function seasons(values: unknown[], count: number) {
+  const { size } = new Set([...values.map(Number), ...(count > values.length ? [1] : [])]);
+  return size === 1 ? '1 season' : `${size} seasons`;
+}
+/** The sum with its unit, if there is one. */
+const adding = (unit: string) => (values: unknown[]) => (sum(values) ? `${sum(values)} ${unit}` : '');
+function attended(venues: unknown[], count: number) {
+  const inPerson = venues.filter((venue) => venue === 'In Person').length;
+  return [inPerson && `${inPerson} in person`, count > inPerson && `${count - inPerson} watched`]
+    .filter(Boolean)
+    .join(', ');
+}
+
+const minutes = { ...number('duration', 'Minutes', (v) => `${v} min`), total: time };
 const dollars = (required = false) => number('amount', 'Amount ($)', (v) => `$${Number(v).toFixed(2)}`, required);
-const repeat = (word: string, label: string) => number('repeat', label, (v) => `${word} ${v === true ? 1 : v}`);
+const repeat = (word: string, many: string, label: string): Field => ({
+  ...number('repeat', label, (v) => `${word} ${v === true ? 1 : v}`),
+  total: ({ length }) => (length ? `${length} ${length === 1 ? word.toLowerCase() : many}` : ''),
+});
 
 const WORK_KINDS = ['Meeting', 'Coding', 'Admin', 'Email', 'Review', 'Planning', 'Documentation', 'Interview'];
 const SCHOOL_KINDS = ['Assignment', 'Exam', 'Lecture', 'Study', 'Reading', 'Lab', 'Research', 'Group project'];
 const OWN_KINDS = ['Side project', 'Hobby', 'Learning', 'Building', 'Writing', 'Design', 'Other'];
 
+const SESSIONS: Activity['each'] = ['session', 'sessions'];
+const filled = (value: unknown) => String(value ?? '').trim();
+
 export const ACTIVITIES: Record<string, Activity> = {
   tv: {
     name: 'TV show',
     color: 'watch',
+    each: ['episode', 'episodes'],
     title: name('show', 'Show'),
     fields: [
-      number('season', 'Season', (v) => `Season ${v}`),
+      {
+        ...number('season', 'Season', (v) => `Season ${v}`),
+        total: seasons,
+      },
       number('episode', 'Episode', (v) => `episode ${v}`),
-      repeat('Rewatch', 'Times watched before'),
+      repeat('Rewatch', 'rewatches', 'Times watched before'),
     ],
   },
   movie: {
     name: 'Movie',
     color: 'watch',
     title: name('title', 'Movie'),
-    fields: [number('rating', 'Rating out of 10', (v) => `${v}/10`), repeat('Rewatch', 'Times watched before')],
+    fields: [
+      number('rating', 'Rating out of 10', (v) => `${v}/10`),
+      repeat('Rewatch', 'rewatches', 'Times watched before'),
+    ],
   },
   sports: {
     name: 'Sports',
     color: 'watch',
+    each: ['event', 'events'],
+    group: ({ sport }) => filled(sport) || 'Other',
     title: name('event', 'Event or match'),
     fallbacks: ['sport'],
     keep: ['sport'],
     fields: [
       name('sport', 'Sport'),
-      choice('venue', 'How', ['In Person', 'TV', 'Stream', 'Online']),
+      { ...choice('venue', 'How', ['In Person', 'TV', 'Stream', 'Online']), total: attended },
       text('location', 'Location or platform'),
       text('teams', 'Teams'),
     ],
@@ -76,12 +130,14 @@ export const ACTIVITIES: Record<string, Activity> = {
   game: {
     name: 'Gaming',
     color: 'play',
+    each: SESSIONS,
     title: name('game', 'Game'),
-    fields: [minutes, repeat('Replay', 'Times played before')],
+    fields: [minutes, repeat('Replay', 'replays', 'Times played before')],
   },
   golf: {
     name: 'Golf',
     color: 'move',
+    each: ['round', 'rounds'],
     title: name('course', 'Course'),
     keep: ['holes'],
     fields: [
@@ -92,20 +148,39 @@ export const ACTIVITIES: Record<string, Activity> = {
   climbing: {
     name: 'Climbing',
     color: 'move',
+    each: SESSIONS,
     title: name('location', 'Gym or place'),
     fields: [minutes, text('hardestGrade', 'Hardest grade')],
   },
-  workout: { name: 'Workout', color: 'move', title: name('type', 'Workout'), fields: [minutes] },
-  run: { name: 'Run', color: 'move', fields: [number('distance', 'Miles', (v) => `${v} mi`, true), minutes] },
+  workout: {
+    name: 'Workout',
+    color: 'move',
+    each: ['workout', 'workouts'],
+    title: name('type', 'Workout'),
+    fields: [minutes],
+  },
+  run: {
+    name: 'Run',
+    color: 'move',
+    each: ['run', 'runs'],
+    fields: [{ ...number('distance', 'Miles', (v) => `${v} mi`, true), total: adding('mi') }, minutes],
+  },
   book: {
     name: 'Reading',
     color: 'read',
+    each: SESSIONS,
     title: name('title', 'Book'),
     fields: [
-      number('pages', 'Pages read', (v) => `${v} pages`),
+      { ...number('pages', 'Pages read', (v) => `${v} pages`), total: adding('pages') },
       minutes,
-      { key: 'finished', label: 'Finished it', kind: 'check', show: () => 'Finished' },
-      repeat('Re-read', 'Times read before'),
+      {
+        key: 'finished',
+        label: 'Finished it',
+        kind: 'check',
+        show: () => 'Finished',
+        total: ({ length }) => (length ? 'Finished' : ''),
+      },
+      repeat('Re-read', 're-reads', 'Times read before'),
     ],
   },
   meal: {
@@ -131,12 +206,14 @@ export const ACTIVITIES: Record<string, Activity> = {
   work: {
     name: 'Work',
     color: 'work',
+    each: SESSIONS,
+    group: ({ category, project }) => [filled(category) || 'Job', filled(project)].filter(Boolean).join(', '),
     title: name('title', 'What you worked on'),
     fallbacks: ['project', 'subtype'],
     keep: ['category', 'subtype', 'project'],
     fields: [
       choice('category', 'Category', ['Job', 'School', 'Personal']),
-      text('subtype', 'Kind', { options: [...WORK_KINDS, ...SCHOOL_KINDS, ...OWN_KINDS] }),
+      text('subtype', 'Kind', { options: [...WORK_KINDS, ...SCHOOL_KINDS, ...OWN_KINDS], total: tally }),
       text('project', 'Project or course'),
       minutes,
     ],
@@ -158,7 +235,8 @@ export const ACTIVITIES: Record<string, Activity> = {
 };
 
 /** An activity this version does not know still shows, with its title and notes. */
-export const activityOf = (type: string): Activity => ACTIVITIES[type] ?? { name: type, color: 'other', fields: [] };
+export const activityOf = (type: string): Activity =>
+  (Object.hasOwn(ACTIVITIES, type) && ACTIVITIES[type]) || { name: type, color: 'other', fields: [] };
 
 type Named = { type: string; title: string; details: Details };
 
@@ -191,7 +269,7 @@ export function named(start: Named, typed: string, details: Details) {
   return { title: fallbackTitle(start, key, details), details: { ...details, [key]: blank } };
 }
 
-const isBlank = (value: unknown) => value == null || value === '' || value === false || Number(value) === 0;
+export const isBlank = (value: unknown) => value == null || value === '' || value === false || Number(value) === 0;
 
 /** One line of details, such as "Season 2, episode 5". */
 export function describe({ type, title, details }: { type: string; title: string; details: Details }) {

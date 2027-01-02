@@ -1,43 +1,12 @@
-import { useRef, useState } from 'react';
-import { flushSync } from 'react-dom';
+import { useState, type Ref } from 'react';
 import { describe } from './activities';
-import { dateOf, monthOf, useDay } from './day';
+import { dateOf, type useDay } from './day';
 import { DayList } from './DayList';
-import type { Db, Entry } from './db';
-import { LogSheet } from './LogSheet';
+import type { Entry } from './db';
+import { Foot } from './Foot';
 import { countOf, Month } from './Month';
 import { upNext } from './recent';
-import { useLog, type Log, type Notice } from './useLog';
-
-function Message({ notice }: { notice: Notice | null }) {
-  return (
-    <div className={notice?.failed ? 'message problem' : 'message'} role="status">
-      {notice && <span>{notice.text}</span>}
-      {notice?.action && (
-        <button type="button" onClick={notice.action.run}>
-          {notice.action.label}
-        </button>
-      )}
-    </div>
-  );
-}
-
-/** What is not saved, whatever day it is on. */
-function NotSaved({ waiting }: { waiting: Entry[] }) {
-  const late = waiting.filter((entry) => entry.waiting === 'late');
-  const refused = waiting.find((entry) => entry.waiting === 'refused');
-  const day = refused && dateOf(refused.date).toLocaleDateString(undefined, { month: 'long', day: 'numeric' });
-  return (
-    <>
-      {!!late.length && <p>{countOf(late)} not saved yet</p>}
-      {refused && (
-        <p role="alert">
-          {refused.title} on {day} could not be saved. Open it and correct it.
-        </p>
-      )}
-    </>
-  );
-}
+import type { Log } from './useLog';
 
 /** Logs the next episode in one tap, or opens the form for anything else. */
 function LogBar({ log, day, onLog }: { log: Log; day: string; onLog: () => void }) {
@@ -86,11 +55,16 @@ function DayEntries({ log, day, onOpen }: { log: Log; day: string; onOpen: (entr
   );
 }
 
-export function Calendar({ db, userId }: { db: Db; userId: string }) {
-  const { today, day, pick } = useDay();
-  const log = useLog(db, userId, monthOf(day));
-  const [sheet, setSheet] = useState<{ entry?: Entry } | null>(null);
-  const heading = useRef<HTMLHeadingElement>(null);
+type Props = {
+  log: Log;
+  days: ReturnType<typeof useDay>;
+  heading: Ref<HTMLHeadingElement>;
+  /** Opens the form, with an entry or for a new one. */
+  onOpen: (entry?: Entry) => void;
+};
+
+export function Calendar({ log, days, heading, onOpen }: Props) {
+  const { today, day, pick } = days;
   const onDay = log.entries?.filter((entry) => entry.date === day);
 
   function show(to: string) {
@@ -106,28 +80,11 @@ export function Calendar({ db, userId }: { db: Db; userId: string }) {
           {dateOf(day).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}
           {!!onDay?.length && <span className="quiet"> {countOf(onDay)}</span>}
         </h2>
-        <DayEntries log={log} day={day} onOpen={(entry) => setSheet({ entry })} />
-        <div className="foot">
-          <NotSaved waiting={log.waiting} />
-          <Message notice={log.notice} />
-          <LogBar log={log} day={day} onLog={() => setSheet({})} />
-        </div>
+        <DayEntries log={log} day={day} onOpen={onOpen} />
+        <Foot log={log}>
+          <LogBar log={log} day={day} onLog={() => onOpen()} />
+        </Foot>
       </section>
-      {sheet && (
-        <LogSheet
-          log={log}
-          day={day}
-          entry={sheet.entry}
-          onDone={(to) => {
-            setSheet(null);
-            if (to) pick(to);
-          }}
-          onDeleted={() => {
-            flushSync(() => setSheet(null));
-            heading.current?.focus(); // the entry that had focus is about to go
-          }}
-        />
-      )}
     </main>
   );
 }
