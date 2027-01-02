@@ -65,10 +65,11 @@ database changes and spending still need a yes each time.
 
 1. Build life log v2 from `docs/life-log-design.md`. The table, import, password
    sign-in, calendar, logging, editing and undo are built and tested locally
-   (`apps/log`, not published). Google sign-in appears by itself once it is switched on
-   in Supabase, which waits for the owner. Next: logging and reading without a
-   connection (today a save without one fails, says so and keeps the form), then the
-   library and search. Use a pull request per change.
+   (`apps/log`, not published). New entries wait on the device without a connection and
+   send themselves. Google sign-in appears by itself once it is switched on
+   in Supabase, which waits for the owner. Next: the
+   library and search, then opening the app and reading without a connection (today the
+   page itself needs one to open). Use a pull request per change.
 2. Let Claude work unattended, in this order:
    - Protect `main` on GitHub: pull requests only, with both checks passing.
    - Claude reviews every pull request first, in a fresh session. Text-only changes
@@ -79,7 +80,14 @@ database changes and spending still need a yes each time.
 3. Choose the host, test it, move the domain, make the repo private, and give
    each app its own address.
 4. Redesign the portfolio and travel.
-5. Design the money app.
+5. Design the money app. Decide its database first (the owner raised these):
+   - Where normalized tables need denormalized copies, views or summaries beside them,
+     for reporting and search. The life log mixes both: fixed columns plus `details`.
+   - Whether apps share a database, have their own schema or their own database, and
+     what would be common to them.
+   - Whether reporting, search or workflows need a separate database or server, and
+     whether sharding ever does. Weigh cost, backups and keeping copies in step, and
+     measure a real slow case first.
 
 ## Ideas, not decided
 

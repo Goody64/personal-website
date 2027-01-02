@@ -3,7 +3,7 @@ import { activityOf, describe, named, typedTitle, type Field } from './activitie
 import type { Draft, Entry, Problem } from './db';
 import { Control, readDetails } from './fields';
 import { HowMany, inARow } from './HowMany';
-import type { Log, Lost } from './useLog';
+import type { Log } from './useLog';
 
 /** What was typed, or the old value in its exact saved form if it was not touched. */
 const typedOr = (typed: string, shown: string, old: string) => (typed === shown ? old : typed);
@@ -124,8 +124,6 @@ type Props = {
 export function EntryForm({ log, start, entry, busy, setBusy, onDelete, onDone }: Props) {
   const [problem, setProblem] = useState<Problem | null>(null);
   const [count, setCount] = useState(1);
-  const lost: Lost = useRef(null);
-  const tried = useRef<Draft[]>([]);
   const theirs = typeof problem === 'object' ? problem?.theirs : undefined;
   const names = log.recent.filter((e) => e.type === start.type).map((e) => e.title);
 
@@ -134,11 +132,8 @@ export function EntryForm({ log, start, entry, busy, setBusy, onDelete, onDone }
     const draft = readDraft(new FormData(event.currentTarget), start);
     setBusy(true);
     setProblem(null);
-    const found = await (entry
-      ? log.change(theirs ?? entry, draft, tried.current)
-      : log.add(inARow(draft, count), lost));
+    const found = await (entry ? log.change(theirs ?? entry, draft) : log.add(inARow(draft, count)));
     setBusy(false);
-    if (typeof found === 'string') tried.current.push(draft);
     if (found) setProblem(found);
     else onDone(draft.date);
   }

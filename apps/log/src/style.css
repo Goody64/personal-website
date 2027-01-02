@@ -6,7 +6,7 @@
   min-width: 0;
 }
 html {
-  scroll-padding-bottom: 7rem; /* the log bar never covers what has focus */
+  scroll-padding-bottom: 12rem; /* the log bar never covers what has focus */
 }
 body {
   margin: 0;
@@ -76,7 +76,8 @@ button:active,
 summary:active {
   opacity: 0.6;
 }
-button:disabled {
+button:disabled,
+[aria-disabled='true'] {
   cursor: default;
   opacity: 0.6;
 }
@@ -323,6 +324,11 @@ details div .entry {
   padding: 0.75rem 1rem calc(0.75rem + env(safe-area-inset-bottom));
   background: var(--paper);
 }
+.foot p {
+  margin: 0 0 0.5rem;
+  padding: 0;
+  overflow-wrap: anywhere;
+}
 .message {
   display: flex;
   align-items: center;
@@ -336,6 +342,12 @@ details div .entry {
 }
 .message.problem {
   padding: 0.5rem 0.75rem;
+}
+.message:not(.problem) span {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
 }
 .message button {
   flex: none;

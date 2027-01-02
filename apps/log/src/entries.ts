@@ -11,7 +11,10 @@ export type Draft = {
   notes: string;
   details: Details;
 };
-export type Entry = Draft & { id: string; updated_at: string };
+export type NewEntry = Draft & { id: string };
+/** `waiting` is set when it could not be saved yet, or when the database turned it down. */
+export type Entry = NewEntry & { updated_at: string; waiting?: 'late' | 'refused' | undefined };
+export type SavedRow = Entry & { deleted_at: string | null };
 const COLUMNS = 'id, type, title, date, start_time, notes, details, updated_at';
 const PAGE = 1000; // the most rows the database returns at once
 
@@ -53,10 +56,40 @@ export const inOrder = (value: unknown) =>
     part && typeof part === 'object' && !Array.isArray(part) ? Object.fromEntries(Object.entries(part).sort()) : part,
   );
 
-/** Whether an earlier try already saved this edit, and only its answer was lost. */
-function isSaved(draft: Draft, { id: _id, updated_at: _updated, ...saved }: Entry) {
-  const content = (each: Draft) => inOrder({ ...each, start_time: each.start_time?.slice(0, 5) ?? null });
-  return content(draft) === content(saved);
+/** Only what a person can set, without the id and the rest. */
+export const draftOf = ({ type, title, date, start_time, notes, details }: Draft): Draft => ({
+  type,
+  title,
+  date,
+  start_time,
+  notes,
+  details,
+});
+const content = (each: Draft) => inOrder({ ...draftOf(each), start_time: each.start_time?.slice(0, 5) ?? null });
+
+/** Whether the database already has this content, so only the answer to an earlier try was lost. */
+export const isSaved = (draft: Draft, saved: Draft) => content(draft) === content(saved);
+
+/** The database turned the values down, so sending them again cannot help. */
+const isRefused = ({ code }: { code: string }) => /^2[23]/.test(code);
+
+/** These entries as they are saved, deleted ones too. Null if they could not be loaded. */
+async function savedRows(client: SupabaseClient, ids: string[]): Promise<SavedRow[] | null> {
+  const { data, error } = await client.from('entries').select(`${COLUMNS}, deleted_at`).in('id', ids);
+  return error ? null : data;
+}
+
+/**
+ * Adds all of them or none, and returns them as they are saved. Ones that an earlier try already
+ * saved are left alone. Null means they may or may not be saved.
+ */
+async function addEntries(client: SupabaseClient, entries: NewEntry[]): Promise<SavedRow[] | 'refused' | null> {
+  const { error } = await client.from('entries').upsert(entries, { onConflict: 'id', ignoreDuplicates: true });
+  if (error) return isRefused(error) ? 'refused' : null;
+  return savedRows(
+    client,
+    entries.map(({ id }) => id),
+  );
 }
 
 /**
@@ -107,18 +140,9 @@ export function entryCalls(client: SupabaseClient) {
       return error ? null : data;
     },
 
-    /** Adds all of them or none. Adding the same ids again never doubles them. */
-    async addEntries(entries: (Draft & { id: string })[]): Promise<string | null> {
-      const { error } = await client.from('entries').insert(entries);
-      if (!error) return null;
-      if (error.code !== '23505') return NOT_SAVED;
-      // The first try worked, but its answer was lost. They may have been deleted since.
-      return setDeleted(
-        client,
-        entries.map(({ id }) => id),
-        false,
-      );
-    },
+    savedRows: (ids: string[]) => savedRows(client, ids),
+
+    addEntries: (entries: NewEntry[]) => addEntries(client, entries),
 
     changeEntry: (entry: Entry, draft: Draft, tried?: Draft[]) => changeEntry(client, entry, draft, tried),
 

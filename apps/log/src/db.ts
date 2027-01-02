@@ -68,6 +68,12 @@ function connect({ url, anonKey }: { url: string; anonKey: string }) {
       await client.auth.signOut({ scope: 'local' });
     },
 
+    /** Who is signed in now. Another tab may have signed in as someone else. */
+    async userId() {
+      const { data } = await client.auth.getSession();
+      return data.session?.user.id;
+    },
+
     ...entryCalls(client),
   };
 }

@@ -3,11 +3,16 @@ import { useEffect, useState } from 'react';
 import { Calendar } from './Calendar';
 import type { Db } from './db';
 import { SignIn } from './SignIn';
+import { waitingCount } from './waiting';
 
-function SignOut({ db }: { db: Db }) {
+function SignOut({ db, userId }: { db: Db; userId?: string }) {
   const [busy, setBusy] = useState(false);
 
   async function signOut() {
+    const count = waitingCount(userId);
+    const what = count === 1 ? '1 entry is not saved yet and stays' : `${count} entries are not saved yet and stay`;
+    const ask = `${what} on this device until you sign in here again. Sign out?`;
+    if (count && !confirm(ask)) return;
     setBusy(true);
     await db.signOut();
     setBusy(false);
@@ -39,10 +44,10 @@ export function App({ db }: { db: Db }) {
   }
   return (
     <>
-      <Calendar key={session.user.id} db={db} />
+      <Calendar key={session.user.id} db={db} userId={session.user.id} />
       <footer>
         <span>{session.user.email}</span>
-        <SignOut db={db} />
+        <SignOut db={db} userId={session.user.id} />
       </footer>
     </>
   );
