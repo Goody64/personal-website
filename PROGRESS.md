@@ -48,7 +48,8 @@ Where the rebuild stands, so a new session can pick it up.
 - [x] Portfolio email, phone and logo links work; every link has a name
 - [x] Builds use no database unless told to, and never clear a folder they did not make
 - [x] Limits on size, complexity, raw HTML and ignored database errors for new code
-- [x] Claude must ask before putting code on `main`, and runs the checks before finishing
+- [x] Claude runs the checks before finishing. It merges reviewed pull requests without
+      asking again; the prompt for that was turned off by the owner
 - [x] Claude must ask before the destructive commands listed in `.claude/settings.json`,
       even in auto mode, and its file tools cannot open secret files
 - [x] Life log v2 designed and checked by three reviewers: `docs/life-log-design.md`
