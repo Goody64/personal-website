@@ -2,7 +2,7 @@
 import type { Db, Draft, Entry } from './db';
 import { draftOf, inOrder, isSaved, type NewEntry, type SavedRow } from './entries';
 
-type Item = {
+export type Item = {
   entry: NewEntry;
   /** When it was logged, to keep them in order. */
   at: number;
@@ -48,6 +48,10 @@ export function shown(raw: string) {
     removed: items.filter((item) => item.removed).map(({ entry }) => entry.id),
   };
 }
+
+/** Runs `work` with what waits for one account. Until it is done, no tab sends any of it. */
+export const whileWaiting = async <T>(userId: string, work: (items: Item[]) => Promise<T>) =>
+  navigator.locks.request(prefixOf(userId), () => work(read(prefixOf(userId))));
 
 type Store = ReturnType<typeof storeFor>;
 

@@ -2,6 +2,7 @@ import type { User } from '@supabase/supabase-js';
 import { useEffect, useState } from 'react';
 import { removeCopies } from './copy';
 import { savedUser, type Db } from './db';
+import { Export } from './Export';
 import { Home } from './Home';
 import { SignIn } from './SignIn';
 import { waitingCount } from './waiting';
@@ -41,6 +42,7 @@ export function App({ db }: { db: Db }) {
       <Home key={user.id} db={db} userId={user.id} />
       <footer>
         <span>{user.email}</span>
+        <Export db={db} userId={user.id} />
         <SignOut db={db} userId={user.id} />
       </footer>
     </>

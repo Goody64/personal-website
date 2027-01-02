@@ -210,7 +210,7 @@ a:active {
   display: flex;
   flex-direction: column;
   max-width: 48rem;
-  min-height: calc(100dvh - 5.5rem);
+  min-height: calc(100dvh - 5.5rem - 1lh);
   margin: 0 auto;
 }
 .library .bar {
@@ -543,9 +543,20 @@ dialog .entries {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 1rem;
+  flex-wrap: wrap;
+  gap: 0 1rem;
+}
+#root > footer [role='status'] {
+  order: 1; /* on its own line, below, which is always there so the result is never off the screen */
+  flex-basis: 100%;
+  min-height: 1lh;
+  margin: 0;
+  padding: 0;
+  text-align: end;
 }
 #root > footer span {
+  flex: 1;
+  text-align: end;
   overflow: hidden;
   color: var(--quiet);
   text-overflow: ellipsis;
@@ -565,7 +576,7 @@ dialog .entries {
     grid-template-columns: minmax(0, 1.5fr) minmax(20rem, 1fr);
     gap: 2rem;
     max-width: 80rem;
-    min-height: calc(100dvh - 5.5rem);
+    min-height: calc(100dvh - 5.5rem - 1lh);
     margin: 0 auto;
     padding: 0 1rem;
   }

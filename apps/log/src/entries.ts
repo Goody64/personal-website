@@ -14,6 +14,8 @@ export type Draft = {
 export type NewEntry = Draft & { id: string };
 /** `waiting` is set when it could not be saved yet, or when the database turned it down. */
 export type Entry = NewEntry & { updated_at: string; waiting?: 'late' | 'refused' | undefined };
+/** `old_id` is the one it had in the first life log. */
+export type FullEntry = Entry & { created_at: string; old_id: string | null };
 export type SavedRow = Entry & { deleted_at: string | null };
 const COLUMNS = 'id, type, title, date, start_time, notes, details, updated_at';
 const PAGE = 1000; // the most rows the database returns at once
@@ -42,6 +44,24 @@ async function entriesBetween(client: SupabaseClient, first: string, last: strin
     if (error) return null;
     all.push(...data);
     if (data.length < PAGE) return each();
+  }
+}
+
+/** Every entry with all that is kept about it, in no order. Null if any could not be loaded. */
+async function allEntries(client: SupabaseClient): Promise<FullEntry[] | null> {
+  const all: FullEntry[] = [];
+  for (;;) {
+    // By id, so one deleted or moved elsewhere meanwhile cannot make this skip another.
+    const { data, error } = await client
+      .from('entries')
+      .select(`${COLUMNS}, created_at, old_id`)
+      .is('deleted_at', null)
+      .gt('id', all.at(-1)?.id ?? '00000000-0000-0000-0000-000000000000')
+      .order('id')
+      .limit(PAGE);
+    if (error) return null;
+    all.push(...data);
+    if (!data.length) return all; // a server can return fewer than were asked for
   }
 }
 
@@ -143,6 +163,8 @@ export function entryCalls(client: SupabaseClient) {
         .limit(300);
       return error ? null : data;
     },
+
+    allEntries: async () => (navigator.onLine ? allEntries(client) : null),
 
     savedRows: (ids: string[]) => savedRows(client, ids),
 

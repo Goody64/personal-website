@@ -72,7 +72,8 @@ React, TypeScript and Vite in `apps/log`.
   newest version is always used.
 - A copy of every entry is kept on the device and shown first, then refreshed. If that fails,
   the page says so. Signing out removes the copy, but not entries that still wait.
-- Export everything as JSON.
+- Export downloads every entry as one JSON file, with the ones still waiting marked. It needs a
+  connection, and never gives only a part of them.
 
 The visual direction is picked: see [DESIGN.md](../DESIGN.md).
 
