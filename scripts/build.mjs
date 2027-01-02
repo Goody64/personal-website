@@ -61,8 +61,23 @@ async function listFiles(dir) {
     .map((e) => path.relative(dir, path.join(e.parentPath, e.name)));
 }
 
+/** Adds the app's service worker, with the page and the names of the files it keeps. */
+const serviceWorker = (app, version) => ({
+  name: 'service-worker',
+  enforce: 'post', // after the page itself is there
+  async generateBundle(_options, bundle) {
+    const { 'index.html': page, ...files } = bundle;
+    const names = Object.keys(files).map((file) => `./${file}`);
+    const source = (await readFile(path.join(ROOT, 'apps', app, 'sw.js'), 'utf8'))
+      .replace("'__PAGE__'", () => JSON.stringify(page.source))
+      .replace("'__FILES__'", () => JSON.stringify(names))
+      .replace('__BUILD__', version);
+    this.emitFile({ type: 'asset', fileName: 'sw.js', source });
+  },
+});
+
 /** Builds an app written in TypeScript and React. Works under any path, so both copies are the same. */
-async function buildWithVite({ app, out, supabase }) {
+async function buildWithVite({ app, out, version, supabase }) {
   // Loaded here because the deploy has no packages installed. Publishing a Vite app needs `npm ci` there.
   const { build: viteBuild } = await import('vite');
   await viteBuild({
@@ -71,6 +86,7 @@ async function buildWithVite({ app, out, supabase }) {
     envDir: false, // settings only come from `supabase`, which has already been checked
     publicDir: path.join(ROOT, 'shared'),
     base: './',
+    plugins: [serviceWorker(app, version)],
     define: { __SUPABASE__: JSON.stringify(supabase) },
     build: { outDir: out, emptyOutDir: true },
     logLevel: 'warn',

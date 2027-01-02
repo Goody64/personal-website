@@ -68,6 +68,8 @@ React, TypeScript and Vite in `apps/log`.
   out keeps it, after asking. If another device changed an entry before a correction
   arrived, both are kept. Changing a saved entry needs a connection.
   Opening with an expired session and no connection shows the copy, not the sign-in form.
+- The page opens without a connection, or if the server takes over 3 seconds. Otherwise the
+  newest version is always used.
 - A copy of every entry is kept on the device and shown first, then refreshed. If that fails,
   the page says so. Signing out removes the copy, but not entries that still wait.
 - Export everything as JSON.
