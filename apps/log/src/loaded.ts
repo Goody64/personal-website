@@ -49,9 +49,11 @@ function useRest(db: Db, version: number, isNeeded: boolean, onLoaded: (month: s
   }, [db, version, isNeeded, onLoaded]);
 }
 
+const NONE: Entry[] = []; // always the same one, so nothing is drawn or kept again for it
+
 /** Entries logged last, for suggestions. */
 function useRecent(db: Db, version: number) {
-  const [recent, setRecent] = useState<Entry[]>([]);
+  const [recent, setRecent] = useState<Entry[]>(); // undefined until they are known, since there can be none
   const [isOld, setIsOld] = useState(false);
   useEffect(() => {
     let current = true;
@@ -64,7 +66,7 @@ function useRecent(db: Db, version: number) {
       current = false;
     };
   }, [db, version]);
-  return { recent, setRecent, isOld: isOld && !!recent.length };
+  return { recent: recent ?? NONE, setRecent, isOld: isOld && !!recent?.length };
 }
 
 /** Reads the copy on this device once, and writes it whenever all of it is known. Returns whether it was read. */
@@ -119,7 +121,7 @@ export function useLoaded(db: Db, userId: string, month: string, version: number
     (copy: Copy) => {
       // What was loaded meanwhile is newer.
       setLoaded((now) => (now ? updated(copy.loaded, now.month, now.entries) : copy.loaded));
-      setRecent((now) => (now.length ? now : copy.recent));
+      setRecent((now) => now ?? copy.recent);
     },
     [setRecent],
   );
@@ -129,8 +131,8 @@ export function useLoaded(db: Db, userId: string, month: string, version: number
   const put = useCallback(
     (saved: Entry, isNew = false) => {
       setRecent((before) => {
-        if (isNew) return [saved, ...before.filter(({ id }) => id !== saved.id)];
-        return before.map((entry) => (entry.id === saved.id ? saved : entry));
+        if (isNew) return [saved, ...(before ?? []).filter(({ id }) => id !== saved.id)];
+        return before?.map((entry) => (entry.id === saved.id ? saved : entry));
       });
       setLoaded((before) => before && { ...before, entries: withAdded(before.entries, [saved], before.month) });
     },
@@ -141,7 +143,7 @@ export function useLoaded(db: Db, userId: string, month: string, version: number
   const take = useCallback(
     (ids: string[]) => {
       const others = (entries: Entry[]) => entries.filter(({ id }) => !ids.includes(id));
-      setRecent(others);
+      setRecent((before) => before && others(before));
       setLoaded((before) => before && { ...before, entries: others(before.entries) });
     },
     [setRecent],
