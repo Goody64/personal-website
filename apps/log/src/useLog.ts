@@ -9,8 +9,8 @@ import { shown, waitingList, type Waiting } from './waiting';
 /** A message about the last change. */
 export type Notice = {
   text: string;
-  /** What it says instead once nothing is waiting any more. */
-  whenSaved?: string;
+  /** What it says instead once these entries are not waiting any more. */
+  whenSaved?: { text: string; ids: string[] };
   failed?: boolean;
   action?: { label: string; run: () => void };
 };
@@ -126,20 +126,31 @@ function useWaiting(db: Db, userId: string, put: (saved: Entry) => void, onGone:
 
 type Parts = { db: Db; list: Waiting; setNotice: (notice: Notice) => void; reload: () => void };
 
+type Change = {
+  /** Changes the waiting list. */
+  keep: () => void;
+  /** The saved entries to change. */
+  ids: string[];
+  deleted: boolean;
+  done: Notice;
+  /** Starts over, if there was no room. */
+  again: () => void;
+};
+
 /** Deleting and putting back, for saved entries and for ones that still wait. */
 function deleting({ db, list, setNotice, reload }: Parts) {
   /** Changes the waiting list, then the saved entries, and offers the same again for what failed. */
-  async function change(keep: () => void, ids: string[], deleted: boolean, done: Notice) {
+  async function change({ keep, ids, deleted, done, again }: Change) {
     setNotice(SAVING);
     const fail = (text: string, run: () => void) =>
       setNotice({ text, failed: true, action: { label: 'Try again', run } });
     try {
       keep();
     } catch {
-      return fail(NO_ROOM, () => void change(keep, ids, deleted, done));
+      return fail(NO_ROOM, again);
     }
     const problem = ids.length ? await db.setDeleted(ids, deleted) : null;
-    if (problem) fail(problem, () => void change(() => {}, ids, deleted, done));
+    if (problem) fail(problem, () => void change({ keep: () => {}, ids, deleted, done, again }));
     else setNotice(done);
     reload();
     await list.send();
@@ -147,12 +158,14 @@ function deleting({ db, list, setNotice, reload }: Parts) {
 
   return function remove(entries: NewEntry[], text: string) {
     const waited = entries.filter(({ id }) => list.has(id));
-    const saved = idsOf(entries.filter((entry) => !waited.includes(entry)));
+    const saved = idsOf(entries.filter((entry) => !waited.includes(entry))).map(list.idOf);
     // The database may have the old ids marked as deleted, so these get new ones.
     const putBack = () => list.add(waited.map((entry) => ({ ...draftOf(entry), id: crypto.randomUUID() })));
-    const undo = () => void change(putBack, saved, false, { text: 'Put back' });
+    const undo = () =>
+      void change({ keep: putBack, ids: saved, deleted: false, done: { text: 'Put back' }, again: undo });
     const take = () => waited.forEach(({ id }) => list.remove(id));
-    void change(take, saved, true, { text, action: { label: 'Undo', run: undo } });
+    const done = { text, action: { label: 'Undo', run: undo } };
+    void change({ keep: take, ids: saved, deleted: true, done, again: () => remove(entries, text) });
   };
 }
 
@@ -176,7 +189,7 @@ function saving({ db, list, setNotice, reload }: Parts, failedEdits: Map<string,
     const logged = loggedText(drafts);
     setNotice({
       text: ids.some(list.has) ? `${loggedText(drafts, 'Kept')} on this device` : logged,
-      whenSaved: logged,
+      whenSaved: { text: logged, ids },
       action: { label: 'Undo', run: () => remove(adding, 'Removed') },
     });
     return null;
@@ -197,7 +210,7 @@ function saving({ db, list, setNotice, reload }: Parts, failedEdits: Map<string,
 
   async function changeSaved(entry: Entry, draft: Draft) {
     const tried = failedEdits.get(entry.id) ?? [];
-    const problem = await db.changeEntry(entry, draft, [...tried, entry]);
+    const problem = await db.changeEntry({ ...entry, id: list.idOf(entry.id) }, draft, [...tried, entry]);
     if (typeof problem === 'string') failedEdits.set(entry.id, [...tried, draft]);
     else if (!problem) failedEdits.delete(entry.id);
     return problem;
@@ -207,7 +220,10 @@ function saving({ db, list, setNotice, reload }: Parts, failedEdits: Map<string,
     const problem = await (list.has(entry.id) ? changeWaiting : changeSaved)(entry, draft);
     if (problem) return problem;
     const text = `Saved ${draft.title}`;
-    setNotice({ text: list.has(entry.id) ? 'Kept your change on this device' : text, whenSaved: text });
+    setNotice({
+      text: list.has(entry.id) ? 'Kept your change on this device' : text,
+      whenSaved: { text, ids: [entry.id] },
+    });
     reload();
     return null;
   }
@@ -231,13 +247,15 @@ export function useLog(db: Db, userId: string, month: string) {
 
   const visible = (entry: Entry) => !removed.includes(entry.id);
   const waitingIds = idsOf(waiting);
+  const { whenSaved } = notice ?? {};
+  const isSaved = whenSaved && !whenSaved.ids.some((id) => waitingIds.includes(list.idOf(id)));
   return {
     /** Undefined while loading, null if it failed. */
     entries: entries && withAdded(entries.filter(visible), waiting, month),
     /** The ones that are only on this device so far. */
     waiting,
     recent: [...waiting].reverse().concat(recent.filter((e) => visible(e) && !waitingIds.includes(e.id))),
-    notice: notice?.whenSaved && !waiting.length ? { ...notice, text: notice.whenSaved } : notice,
+    notice: notice && isSaved ? { ...notice, text: whenSaved.text } : notice,
     setNotice,
     ...saving({ db, list, setNotice, reload }, failedEdits),
     reload,

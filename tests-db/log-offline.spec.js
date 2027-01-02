@@ -358,3 +358,81 @@ test('a device with no room left says so, and nothing typed is lost', async ({ p
   await expect(page.getByRole('alert')).toContainText('no room');
   await expect(movie(page)).toHaveValue('Second');
 });
+
+/** Makes the database turn new entries down. */
+const refuseNew = (page) =>
+  page.route('**/rest/v1/entries*', (route) =>
+    route.request().method() === 'POST'
+      ? route.fulfill({ status: 400, json: { code: '23514', message: 'refused' } })
+      : route.fallback(),
+  );
+const online = (page) => page.evaluate(() => dispatchEvent(new Event('online')));
+
+test('deleting an entry while the session is renewed does not save it after all', async ({ page, context, add }) => {
+  void add;
+  await signIn(page, { day: DAY });
+  await expect(page.getByText('Nothing logged.')).toBeVisible();
+  await context.setOffline(true);
+  await logMovie(page, 'The Long Orbit');
+  await page.evaluate(() => {
+    const session = JSON.parse(localStorage.getItem('log-auth'));
+    localStorage.setItem('log-auth', JSON.stringify({ ...session, expires_at: 1 }));
+  });
+  let renew;
+  const held = new Promise((resolve) => (renew = resolve));
+  await page.route('**/auth/v1/token*', async (route) => {
+    await held;
+    return route.fallback();
+  });
+  const renewing = page.waitForRequest('**/auth/v1/token*');
+  await context.setOffline(false);
+  await renewing;
+  await openEntry(page);
+  await button(page, 'Delete').click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  const renewed = page.waitForResponse('**/auth/v1/token*');
+  renew();
+  await renewed;
+  await expect(page.getByText('Nothing logged.')).toBeVisible();
+  await page.waitForTimeout(1000); // nothing should happen, so there is nothing to wait for
+  expect(saved()).toEqual([]);
+});
+
+test('deleting a refused correction also deletes the version that was saved', async ({ page, add }) => {
+  void add;
+  await signIn(page, { day: DAY });
+  await loseAnswers(page, 'POST');
+  await logMovie(page, 'First');
+  await page.unroute('**/rest/v1/entries*');
+  await stopSaves(page);
+  await openEntry(page);
+  await movie(page).fill('Second');
+  await button(page, 'Save').click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.unroute('**/rest/v1/entries*');
+  await refuseNew(page);
+  await online(page);
+  await expect(entry(page)).toContainText('Could not be saved');
+  await openEntry(page);
+  await button(page, 'Delete').click();
+  await expect(page.getByText('Nothing logged.')).toBeVisible();
+  await expect.poll(() => saved().length).toBe(0);
+});
+
+test('a refused entry does not stop a later one from saying it was logged', async ({ page, add }) => {
+  void add;
+  await signIn(page, { day: DAY });
+  await stopSaves(page);
+  await logMovie(page, 'First');
+  await page.unroute('**/rest/v1/entries*');
+  await refuseNew(page);
+  await online(page);
+  await expect(entry(page)).toContainText('Could not be saved');
+  await page.unroute('**/rest/v1/entries*');
+  await stopSaves(page);
+  await logMovie(page, 'Second');
+  await expect(message(page)).toContainText('Kept Second');
+  await reconnect(page);
+  await expect(message(page)).toContainText('Logged Second');
+  await expect(page.getByText('First on March 10 could not be saved')).toBeVisible();
+});

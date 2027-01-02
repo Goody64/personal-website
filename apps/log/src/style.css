@@ -342,7 +342,7 @@ details div .entry {
 .message.problem {
   padding: 0.5rem 0.75rem;
 }
-.message span {
+.message:not(.problem) span {
   display: -webkit-box;
   overflow: hidden;
   -webkit-box-orient: vertical;

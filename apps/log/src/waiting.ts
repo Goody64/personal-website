@@ -8,16 +8,15 @@ type Item = {
   at: number;
   /** Earlier versions, which may have been saved without an answer coming back. */
   tried: Draft[];
+  // 0 or 1, always written, so changing one never needs more room.
   /** Whether it was ever sent, so the database may have it. */
-  sent?: true;
+  sent: 0 | 1;
   /** Saving it failed or takes long, so the person is told that it waits. */
-  late?: true;
+  late: 0 | 1;
   /** The database turned it down. It is only sent again once it is corrected. */
-  refused?: true | undefined;
+  refused: 0 | 1;
   /** Deleted. It stays until the database knows. */
-  removed?: true;
-  /** The id it had before it became its own entry. */
-  was?: string;
+  removed: 0 | 1;
 };
 /** Older than any version in the database, so an edit always looks at what is saved first. */
 const NO_VERSION = '-infinity';
@@ -44,7 +43,7 @@ export function shown(raw: string) {
       .map(({ entry, late, refused }): Entry => ({
         ...entry,
         updated_at: NO_VERSION,
-        waiting: refused ? 'refused' : late && 'late',
+        waiting: refused ? 'refused' : late ? 'late' : undefined,
       })),
     removed: items.filter((item) => item.removed).map(({ entry }) => entry.id),
   };
@@ -65,11 +64,16 @@ function storeFor(prefix: string) {
     localStorage.setItem(keyOf(item.entry.id), JSON.stringify(item));
     tell();
   };
-  const find = (id: string) => items().find((item) => item.entry.id === id || item.was === id);
+  /** New ids of corrections that became their own entries, for forms and messages that know the old one. */
+  const moved = new Map<string, string>();
+  const idOf = (id: string) => moved.get(id) ?? id;
+  const find = (id: string) => items().find((item) => item.entry.id === idOf(id));
   const content = ({ entry, removed }: Item) => inOrder([entry, removed]);
 
   return {
     items,
+    moved,
+    idOf,
     find,
     write,
     drop,
@@ -97,8 +101,10 @@ type Sender = { db: Db; store: Store; isMine: () => Promise<boolean>; onSaved: (
 function splitOff(store: Store, item: Item) {
   const { id } = item.entry;
   const now = store.find(id) ?? item;
-  store.write({ ...now, entry: { ...now.entry, id: crypto.randomUUID() }, tried: [], was: id });
+  const own = crypto.randomUUID();
+  store.write({ ...now, entry: { ...now.entry, id: own }, tried: [], sent: 0 });
   store.drop(id);
+  store.moved.set(id, own);
 }
 
 /** Deals with a correction the database does not have yet. */
@@ -112,35 +118,38 @@ async function correct({ db, store, isMine, onSaved }: Sender, item: Item, row: 
 
 /** Deals with an entry the database has. */
 async function finish(sender: Sender, item: Item, row: SavedRow) {
-  const { db, store, isMine, onSaved } = sender;
-  if (item.removed) {
-    if ((await isMine()) && !(await db.setDeleted([item.entry.id], true))) store.settle(item);
-    return;
-  }
+  const { store, onSaved } = sender;
+  if (item.removed) return sendDeleted(sender, item);
   if (item.tried.length && (row.deleted_at || !isSaved(item.entry, row))) return correct(sender, item, row);
   if (!row.deleted_at) onSaved(row);
   store.settle(item);
 }
 
-/** Marks an entry the database turned down, unless it was changed meanwhile. */
-function refuse(store: Store, item: Item) {
-  const now = store.find(item.entry.id);
-  if (item.removed) store.settle(item);
-  else if (now && inOrder(now.entry) === inOrder(item.entry)) store.write({ ...now, refused: true });
+async function sendDeleted({ db, store, isMine }: Sender, item: Item) {
+  if ((await isMine()) && !(await db.setDeleted([item.entry.id], true))) store.settle(item);
 }
 
-async function sendItems(sender: Sender, items: Item[]): Promise<void> {
+/** Marks an entry the database turned down, unless it was changed meanwhile. */
+async function refuse(sender: Sender, item: Item) {
+  if (item.removed) return sendDeleted(sender, item); // an earlier version may be saved
+  const { store } = sender;
+  const now = store.find(item.entry.id);
+  if (now && inOrder(now.entry) === inOrder(item.entry)) store.write({ ...now, refused: 1 });
+}
+
+async function sendItems(sender: Sender, ids: string[]): Promise<void> {
   const { db, store, isMine } = sender;
   if (!(await isMine())) return;
-  for (const { entry } of items) {
-    const now = store.find(entry.id);
-    if (now && !now.sent) store.write({ ...now, sent: true });
-  }
+  // Read only now, because they may have been changed or deleted while it asked who is signed in.
+  const items = store.items().filter((item) => ids.includes(item.entry.id));
+  if (!items.length) return;
+  items.forEach((item) => item.sent || store.write({ ...item, sent: 1 }));
   // Deleted ones are added too: once the id is taken, a first try that arrives late changes nothing.
   const rows = await db.addEntries(items.map(({ entry }) => entry));
   if (rows === 'refused') {
-    if (items.length === 1) return items.forEach((item) => refuse(store, item));
-    for (const item of items) await sendItems(sender, [item]); // one bad entry holds up no other
+    const [only, ...others] = items;
+    if (only && !others.length) return refuse(sender, only);
+    for (const { entry } of items) await sendItems(sender, [entry.id]); // one bad entry holds up no other
     return;
   }
   for (const item of items) {
@@ -156,8 +165,8 @@ async function sendAll(sender: Sender) {
   for (;;) {
     const next = store.items().filter((item) => !item.refused && !done.has(item.entry.id));
     if (!next.length || !navigator.onLine) return;
-    const now = next.slice(0, MOST_AT_ONCE);
-    now.forEach(({ entry }) => done.add(entry.id));
+    const now = next.slice(0, MOST_AT_ONCE).map(({ entry }) => entry.id);
+    now.forEach((id) => done.add(id));
     await sendItems(sender, now);
   }
 }
@@ -169,19 +178,23 @@ export function waitingList(db: Db, userId: string, onSaved: (entry: Entry) => v
   const store = storeFor(prefix);
   const { items, find, write, drop } = store;
   const sender = { db, store, onSaved, isMine: async () => (await db.userId()) === userId };
-  const markLate = () => items().forEach((item) => item.late || write({ ...item, late: true }));
+  const markLate = () => items().forEach((item) => item.late || write({ ...item, late: 1 }));
   const has = (id: string) => !!find(id) && !find(id)?.removed;
 
   return {
     raw: store.raw,
     subscribe: store.subscribe,
     has,
+    /** The id an entry has now. */
+    idOf: store.idOf,
     isRefused: (id: string) => !!find(id)?.refused,
     /** Adds all of them, or throws if there is no room. */
     add(entries: NewEntry[]) {
       const at = Date.now();
       try {
-        entries.forEach((entry, i) => write({ entry, at: at + i / 1000, tried: [] }));
+        entries.forEach((entry, i) =>
+          write({ entry, at: at + i / 1000, tried: [], sent: 0, late: 0, refused: 0, removed: 0 }),
+        );
       } catch (error) {
         entries.forEach(({ id }) => drop(id));
         throw error;
@@ -194,19 +207,19 @@ export function waitingList(db: Db, userId: string, onSaved: (entry: Entry) => v
       if (!now) return undefined;
       if (!isSaved(now.entry, from)) return { ...now.entry, updated_at: NO_VERSION };
       const corrected = { ...draftOf(draft), id: now.entry.id };
-      write({ ...now, entry: corrected, tried: [...now.tried, draftOf(now.entry)], refused: undefined });
+      write({ ...now, entry: corrected, tried: [...now.tried, draftOf(now.entry)], refused: 0 });
       return undefined;
     },
     remove(id: string) {
       const item = find(id);
-      if (item?.sent) write({ ...item, removed: true });
+      if (item?.sent) write({ ...item, removed: 1, refused: 0 });
       else if (item) drop(item.entry.id);
     },
     /** Sends everything that waits, from one tab at a time. Resolves when it is done or takes long. */
     async send() {
       const sending = navigator.locks.request(prefix, () => sendAll(sender)).catch(() => {}); // what is left waits
       await Promise.race([sending, new Promise((resolve) => setTimeout(resolve, LATE_AFTER))]);
-      if (items().some((item) => !item.late)) markLate();
+      markLate();
     },
   };
 }

@@ -13,7 +13,7 @@ export type Draft = {
 };
 export type NewEntry = Draft & { id: string };
 /** `waiting` is set when it could not be saved yet, or when the database turned it down. */
-export type Entry = NewEntry & { updated_at: string; waiting?: 'late' | 'refused' };
+export type Entry = NewEntry & { updated_at: string; waiting?: 'late' | 'refused' | undefined };
 export type SavedRow = Entry & { deleted_at: string | null };
 const COLUMNS = 'id, type, title, date, start_time, notes, details, updated_at';
 const PAGE = 1000; // the most rows the database returns at once
