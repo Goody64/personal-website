@@ -234,7 +234,9 @@ export function Library({ log, place, today, heading, typed, setTyped, onOpen }:
         {title}
       </Title>
       {!log.entries && <Loading log={log} />}
-      {isEmpty ? log.entries && <p className="quiet">Nothing logged.</p> : content}
+      {isEmpty
+        ? log.entries && <p className="quiet">{group ? `Nothing is left in ${title}.` : 'Nothing logged.'}</p>
+        : content}
     </>
   );
   const pages = () => {

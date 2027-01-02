@@ -282,3 +282,17 @@ test('putting back an older episode does not change which show is suggested', as
   await expect(page.getByText('Put back')).toBeVisible();
   await expect(suggested).toContainText('Harbor Lights');
 });
+
+test('a group whose only entry moved to another name says so', async ({ page, add }) => {
+  add('sports', 'Final', { sport: 'Tenis' });
+  await signIn(page, { day: DAY });
+  await go(page, 'Library');
+  await link(page, /Sports/).click();
+  await link(page, /Tenis/).click();
+  await button(page, /Final/).click();
+  await page.getByLabel('Sport', { exact: true }).fill('Tennis');
+  await button(page, 'Save').click();
+  await expect(page.getByText('Nothing is left in Tenis.')).toBeVisible();
+  await link(page, 'Sports').click();
+  await expect(link(page, /Tennis/)).toBeVisible();
+});
