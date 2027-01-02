@@ -215,7 +215,7 @@ function saving(parts: Parts, failedEdits: Map<string, Draft[]>) {
 export function useLog(db: Db, userId: string, month: string) {
   const [version, setVersion] = useState(0);
   const reload = useCallback(() => setVersion((v) => v + 1), []);
-  const { entries, isOld, recent, put, take, forget } = useLoaded(db, userId, month, version);
+  const { entries, isOld, isRefreshing, recent, put, take, forget } = useLoaded(db, userId, month, version);
   const onGone = useCallback((deleted: string[]) => (take(deleted), reload()), [take, reload]);
   const { list, waiting, removed } = useWaiting(db, userId, put, onGone);
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -249,6 +249,8 @@ export function useLog(db: Db, userId: string, month: string) {
     /** Undefined while loading, null if it failed. */
     entries: shownEntries,
     isOld,
+    /** Old, and being loaded again. */
+    isRefreshing,
     /** The ones that are only on this device so far. */
     waiting,
     recent: [...waiting].reverse().concat(recent.filter((e) => visible(e) && !waitingIds.includes(e.id))),

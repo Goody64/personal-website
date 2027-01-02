@@ -49,6 +49,47 @@ test('entries of every month show from this device until they can be loaded', as
   expect(saved()).toHaveLength(2);
 });
 
+test('Refresh says that it is trying, and hands focus to the heading once it worked', async ({ page, add }) => {
+  add('movie', 'The Long Orbit');
+  await signIn(page, { day: DAY });
+  await expect.poll(() => copyOf(page)).toContain('The Long Orbit');
+  await stopLoads(page);
+  await page.reload();
+  await expect(page.getByText(OLD)).toBeVisible();
+
+  let answer;
+  const held = new Promise((resolve) => (answer = resolve));
+  await page.route('**/rest/v1/entries*', async (route) => {
+    await held;
+    return route.fallback();
+  });
+  await button(page, 'Refresh').click();
+  await expect(page.getByRole('status').filter({ hasText: 'Refreshing…' })).toBeVisible();
+  await expect(button(page, 'Refresh')).toBeFocused();
+  answer();
+  await expect(page.getByText(OLD)).toBeVisible(); // it failed again
+
+  await page.unrouteAll({ behavior: 'wait' });
+  await button(page, 'Refresh').click();
+  await expect(button(page, 'Refresh')).toHaveCount(0);
+  await expect(page.getByRole('heading', { level: 2, name: /March 10/ })).toBeFocused();
+});
+
+test('without a connection, Refresh says at once that it could not', async ({ page, context, add }) => {
+  add('movie', 'The Long Orbit');
+  await signIn(page, { day: DAY });
+  await expect.poll(() => copyOf(page)).toContain('The Long Orbit');
+  await stopLoads(page);
+  await page.reload();
+  await expect(page.getByText(OLD)).toBeVisible();
+  await page.unrouteAll({ behavior: 'wait' });
+  await context.setOffline(true);
+  await button(page, 'Refresh').click();
+  await expect(page.getByText(OLD)).toBeVisible({ timeout: 1000 });
+  await context.setOffline(false);
+  await expect(page.getByText(OLD)).toHaveCount(0); // by itself
+});
+
 test('an entry deleted here is not brought back by the copy', async ({ page, add }) => {
   add('movie', 'The Long Orbit');
   await signIn(page, { day: DAY });

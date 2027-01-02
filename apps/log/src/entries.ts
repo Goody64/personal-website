@@ -133,6 +133,7 @@ export function entryCalls(client: SupabaseClient) {
 
     /** What was logged last, whatever day it was for, newest first. Suggestions come from it. Null if they could not be loaded. */
     async recentEntries(): Promise<Entry[] | null> {
+      if (!navigator.onLine) return null;
       const { data, error } = await client
         .from('entries')
         .select(COLUMNS)
