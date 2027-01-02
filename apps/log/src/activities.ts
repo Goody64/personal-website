@@ -168,11 +168,12 @@ export function typedTitle({ type, title, details }: Named) {
   return field && field.key in details ? String(details[field.key] ?? '') : title;
 }
 
-/** The name of an entry without a title. It only changes when the details that gave it do. */
-function fallbackTitle(start: Named, details: Details) {
+/** The name of an entry without a title. One that already had none keeps its name until those details change. */
+function fallbackTitle(start: Named, key: string, details: Details) {
   const { name, fallbacks = [] } = activityOf(start.type);
   const from = (each: Details) => fallbacks.map((key) => String(each[key] ?? '').trim()).find(Boolean) ?? name;
-  return start.title && from(details) === from(start.details) ? start.title : from(details);
+  const same = start.title && key in start.details && from(details) === from(start.details);
+  return same ? start.title : from(details);
 }
 
 /** The title and details to save. What was not touched keeps the exact form it was saved in. */
@@ -186,8 +187,8 @@ export function named(start: Named, typed: string, details: Details) {
     delete rest[key];
     return { title: typed.trim(), details: rest };
   }
-  const blank = untouched ? (start.details[key] ?? '') : '';
-  return { title: fallbackTitle(start, details), details: { ...details, [key]: blank } };
+  const blank = untouched && key in start.details ? start.details[key] : '';
+  return { title: fallbackTitle(start, key, details), details: { ...details, [key]: blank } };
 }
 
 const isBlank = (value: unknown) => value == null || value === '' || value === false || Number(value) === 0;

@@ -7,7 +7,7 @@ import type { Db, Entry } from './db';
 import { LogSheet } from './LogSheet';
 import { countOf, Month } from './Month';
 import { upNext } from './recent';
-import { useLog, type Log, type Lost, type Notice } from './useLog';
+import { useLog, type Log, type Notice } from './useLog';
 
 function Message({ notice }: { notice: Notice | null }) {
   return (
@@ -25,13 +25,12 @@ function Message({ notice }: { notice: Notice | null }) {
 /** Logs the next episode in one tap, or opens the form for anything else. */
 function LogBar({ log, day, onLog }: { log: Log; day: string; onLog: () => void }) {
   const [busy, setBusy] = useState(false);
-  const lost: Lost = useRef(null);
   const next = upNext(log.recent, day);
 
   async function logNext() {
     if (!next || busy) return;
     setBusy(true);
-    const problem = await log.add([next], lost);
+    const problem = await log.add([next]);
     if (problem) log.setNotice({ text: problem, failed: true });
     setBusy(false);
   }

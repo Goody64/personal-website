@@ -17,9 +17,16 @@ function signInProblem(error: Error) {
 
 const STORAGE_KEY = 'log-auth';
 
+/** Gives up on a stalled connection, so a save never hangs. */
+const fetchInTime: typeof fetch = (input, init) =>
+  fetch(input, { ...init, signal: init?.signal ?? AbortSignal.timeout(15_000) });
+
 function connect({ url, anonKey }: { url: string; anonKey: string }) {
   // Its own storage key, so signing out here never signs out another app at the same address.
-  const client = createClient(url, anonKey, { auth: { storageKey: STORAGE_KEY, flowType: 'pkce' } });
+  const client = createClient(url, anonKey, {
+    auth: { storageKey: STORAGE_KEY, flowType: 'pkce' },
+    global: { fetch: fetchInTime },
+  });
 
   return {
     /**

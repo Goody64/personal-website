@@ -1,13 +1,14 @@
 // A month of entries, and every way to change them.
-import { useEffect, useState, type RefObject } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import { describe } from './activities';
 import { dateOf, daysIn, localDay } from './day';
 import type { Db, Draft, Entry, Problem } from './db';
 
 /** A message about the last change. */
 export type Notice = { text: string; failed?: boolean; action?: { label: string; run: () => void } };
+type NewEntry = Draft & { id: string };
 /** New entries whose save failed. They may be in the database all the same. */
-export type Lost = RefObject<{ key: string; entries: (Draft & { id: string })[] } | null>;
+export type Lost = RefObject<{ key: string; entries: NewEntry[] } | null>;
 export type Log = ReturnType<typeof useLog>;
 
 const idsOf = (entries: { id: string }[]) => entries.map(({ id }) => id);
@@ -48,6 +49,19 @@ function useEntries(db: Db, month: string, version: number) {
   };
 }
 
+/** Failed tries by their content. They outlive the form, in case one was saved after all. */
+function useFailed(recent: Entry[]) {
+  const failed = useRef(new Map<string, NewEntry[]>());
+  useEffect(() => {
+    // A failed try that turns up was saved after all, so logging the same again means a second one.
+    const shown = new Set(idsOf(recent));
+    for (const [key, entries] of failed.current) {
+      if (idsOf(entries).some((id) => shown.has(id))) failed.current.delete(key);
+    }
+  }, [recent]);
+  return failed;
+}
+
 /** What a new entry says once it is logged, with the day unless that is today. */
 function loggedText(drafts: Draft[]) {
   const [first] = drafts;
@@ -64,6 +78,7 @@ export function useLog(db: Db, month: string) {
   const { entries, recent, addRecent, forget } = useEntries(db, month, version);
   const [notice, setNotice] = useState<Notice | null>(null);
 
+  const failed = useFailed(recent);
   const reload = () => setVersion((v) => v + 1);
 
   async function setDeleted(ids: string[], deleted: boolean, text: string) {
@@ -77,20 +92,23 @@ export function useLog(db: Db, month: string) {
   }
 
   /**
-   * Adds entries. `lost` remembers a try that failed, which may still have been saved: trying the
-   * same again reuses its ids, and a corrected form takes back the first try, so nothing doubles.
+   * Adds entries. A try that failed may still have been saved, so trying the same again reuses its
+   * ids. A form passes `lost`, its own last failed try, which is taken back if it was corrected since.
    */
-  async function add(drafts: Draft[], lost: Lost, correcting = false): Promise<string | null> {
+  async function add(drafts: Draft[], lost?: Lost): Promise<string | null> {
     const key = JSON.stringify(drafts);
-    const before = lost.current;
-    if (correcting && before && before.key !== key) {
+    const before = lost?.current;
+    if (before && before.key !== key) {
       const problem = await db.setDeleted(idsOf(before.entries), true);
       if (problem) return problem;
+      failed.current.delete(before.key);
     }
-    const adding =
-      before?.key === key ? before.entries : drafts.map((draft) => ({ ...draft, id: crypto.randomUUID() }));
+    const same = before?.key === key ? before.entries : failed.current.get(key);
+    const adding = same ?? drafts.map((draft) => ({ ...draft, id: crypto.randomUUID() }));
     const problem = await db.addEntries(adding);
-    lost.current = problem ? { key, entries: adding } : null;
+    if (problem) failed.current.set(key, adding);
+    else failed.current.delete(key);
+    if (lost) lost.current = problem ? { key, entries: adding } : null;
     if (problem) return problem;
     addRecent(adding.map((entry) => ({ ...entry, updated_at: '' })));
     const undo = () => void setDeleted(idsOf(adding), true, 'Removed');
@@ -99,8 +117,8 @@ export function useLog(db: Db, month: string) {
     return null;
   }
 
-  async function change(entry: Entry, draft: Draft): Promise<Problem | null> {
-    const problem = await db.changeEntry(entry, draft);
+  async function change(entry: Entry, draft: Draft, tried: Draft[]): Promise<Problem | null> {
+    const problem = await db.changeEntry(entry, draft, tried);
     if (problem) return problem;
     setNotice({ text: `Saved ${draft.title}` });
     reload();

@@ -59,6 +59,37 @@ function isSaved(draft: Draft, { id: _id, updated_at: _updated, ...saved }: Entr
   return content(draft) === content(saved);
 }
 
+/**
+ * Saves an edit, unless the entry changed since it was loaded. `tried` holds earlier tries that
+ * failed: if one of them was saved after all, the change is this person's own and is built on.
+ */
+async function changeEntry(
+  client: SupabaseClient,
+  { id, updated_at }: Entry,
+  draft: Draft,
+  tried: Draft[] = [],
+): Promise<Problem | null> {
+  const { data, error } = await client
+    .from('entries')
+    .update(draft)
+    .eq('id', id)
+    .eq('updated_at', updated_at)
+    .is('deleted_at', null)
+    .select('id');
+  if (error) return NOT_SAVED;
+  if (data.length) return null;
+  const { data: theirs, error: unread } = await client
+    .from('entries')
+    .select(COLUMNS)
+    .eq('id', id)
+    .is('deleted_at', null)
+    .maybeSingle();
+  if (unread) return NOT_SAVED;
+  if (!theirs) return 'This entry was deleted on another device.';
+  if (isSaved(draft, theirs)) return null;
+  return tried.some((each) => isSaved(each, theirs)) ? changeEntry(client, theirs, draft) : { theirs };
+}
+
 export function entryCalls(client: SupabaseClient) {
   return {
     /** The entries from one day to another, or null if they could not be loaded. */
@@ -89,27 +120,7 @@ export function entryCalls(client: SupabaseClient) {
       );
     },
 
-    /** Saves an edit, unless the entry changed since it was loaded. */
-    async changeEntry({ id, updated_at }: Entry, draft: Draft): Promise<Problem | null> {
-      const { data, error } = await client
-        .from('entries')
-        .update(draft)
-        .eq('id', id)
-        .eq('updated_at', updated_at)
-        .is('deleted_at', null)
-        .select('id');
-      if (error) return NOT_SAVED;
-      if (data.length) return null;
-      const { data: theirs, error: unread } = await client
-        .from('entries')
-        .select(COLUMNS)
-        .eq('id', id)
-        .is('deleted_at', null)
-        .maybeSingle();
-      if (unread) return NOT_SAVED;
-      if (!theirs) return 'This entry was deleted on another device.';
-      return isSaved(draft, theirs) ? null : { theirs };
-    },
+    changeEntry: (entry: Entry, draft: Draft, tried?: Draft[]) => changeEntry(client, entry, draft, tried),
 
     setDeleted: (ids: string[], deleted: boolean) => setDeleted(client, ids, deleted),
   };

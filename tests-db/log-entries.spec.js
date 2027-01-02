@@ -435,3 +435,64 @@ test('filling in an earlier day moves the next episode on too', async ({ page, a
   await expect(page.getByRole('listitem')).toContainText('episodes');
   expect(saved().map((e) => e.details.episode)).toEqual([4, 5, 6]);
 });
+
+test('clearing a typed name lets the fallback name the entry', async ({ page, add }) => {
+  add('meal', 'Pasta', { restaurant: 'Sample Noodle Bar' });
+  await signIn(page, { day: DAY });
+  await openEntry(page);
+  await page.getByLabel('What you ate').fill('');
+  await button(page, 'Save').click();
+  await expect(page.getByRole('listitem')).toContainText('Sample Noodle Bar');
+  expect(saved()).toMatchObject([{ title: 'Sample Noodle Bar', details: { description: '' } }]);
+});
+
+test('closing after a lost answer and logging the same again leaves one entry', async ({ page, add }) => {
+  void add;
+  const logNote = async () => {
+    await startLogging(page, 'Note');
+    await page.getByLabel('Title').fill('Once');
+    await submit(page);
+  };
+  await signIn(page, { day: DAY });
+  await loseAnswers(page, 'POST');
+  await logNote();
+  await expect(page.getByRole('alert')).toContainText('Not saved');
+  page.once('dialog', (dialog) => dialog.accept());
+  await button(page, 'Cancel').click();
+  await page.unroute('**/rest/v1/entries*');
+  await logNote();
+  await expect(page.getByRole('listitem')).toHaveText(/Once/);
+  expect(saved()).toHaveLength(1);
+  await logNote(); // once it is on screen, the same again is a second one
+  await expect(page.getByRole('listitem')).toHaveCount(2);
+  expect(saved()).toHaveLength(2);
+});
+
+test('correcting an edit whose answer was lost is not blamed on another device', async ({ page, add }) => {
+  add('meal', 'Meal', { description: null });
+  await signIn(page, { day: DAY });
+  await openEntry(page);
+  await page.getByLabel('Notes').fill('Loud');
+  await loseAnswers(page, 'PATCH');
+  await button(page, 'Save').click();
+  await expect(page.getByRole('alert')).toContainText('Not saved');
+  await page.unroute('**/rest/v1/entries*');
+  await page.getByLabel('Notes').fill('Louder');
+  await button(page, 'Save').click();
+  await expect(page.getByRole('listitem')).toContainText('Louder');
+  expect(saved()).toMatchObject([{ notes: 'Louder', details: { description: null } }]);
+});
+
+test('a save that hangs gives up and keeps the form', async ({ page, add }) => {
+  test.slow(); // it waits 15 seconds
+  void add;
+  await signIn(page, { day: DAY });
+  await startLogging(page, 'Movie');
+  await movie(page).fill('The Long Orbit');
+  await page.route('**/rest/v1/entries*', (route) =>
+    route.request().method() === 'POST' ? undefined : route.fallback(),
+  );
+  await submit(page);
+  await expect(page.getByRole('alert')).toContainText('Not saved', { timeout: 20_000 });
+  await expect(movie(page)).toHaveValue('The Long Orbit');
+});

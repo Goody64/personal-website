@@ -125,6 +125,7 @@ export function EntryForm({ log, start, entry, busy, setBusy, onDelete, onDone }
   const [problem, setProblem] = useState<Problem | null>(null);
   const [count, setCount] = useState(1);
   const lost: Lost = useRef(null);
+  const tried = useRef<Draft[]>([]);
   const theirs = typeof problem === 'object' ? problem?.theirs : undefined;
   const names = log.recent.filter((e) => e.type === start.type).map((e) => e.title);
 
@@ -133,8 +134,11 @@ export function EntryForm({ log, start, entry, busy, setBusy, onDelete, onDone }
     const draft = readDraft(new FormData(event.currentTarget), start);
     setBusy(true);
     setProblem(null);
-    const found = await (entry ? log.change(theirs ?? entry, draft) : log.add(inARow(draft, count), lost, true));
+    const found = await (entry
+      ? log.change(theirs ?? entry, draft, tried.current)
+      : log.add(inARow(draft, count), lost));
     setBusy(false);
+    if (typeof found === 'string') tried.current.push(draft);
     if (found) setProblem(found);
     else onDone(draft.date);
   }
