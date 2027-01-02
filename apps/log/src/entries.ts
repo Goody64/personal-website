@@ -48,7 +48,7 @@ async function setDeleted(client: SupabaseClient, ids: string[], deleted: boolea
 }
 
 /** The same text for the same content, whatever order its keys are in. */
-const inOrder = (value: unknown) =>
+export const inOrder = (value: unknown) =>
   JSON.stringify(value, (_key, part: unknown) =>
     part && typeof part === 'object' && !Array.isArray(part) ? Object.fromEntries(Object.entries(part).sort()) : part,
   );

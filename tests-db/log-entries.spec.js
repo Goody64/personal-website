@@ -496,3 +496,39 @@ test('a save that hangs gives up and keeps the form', async ({ page, add }) => {
   await expect(page.getByRole('alert')).toContainText('Not saved', { timeout: 20_000 });
   await expect(movie(page)).toHaveValue('The Long Orbit');
 });
+
+test('a lost one-tap episode logged again through the form is not doubled', async ({ page, add }) => {
+  add('tv', 'Harbor Lights', { season: 2, episode: 4 }, '2031-03-09');
+  await signIn(page, { day: DAY });
+  await loseAnswers(page, 'POST');
+  await button(page, /Log season 2, episode 5/).click();
+  await expect(message(page)).toContainText('Not saved');
+  await page.unroute('**/rest/v1/entries*');
+  await openLog(page);
+  await page.getByRole('dialog').getByRole('listitem').first().getByRole('button').click();
+  await submit(page);
+  await expect(page.getByRole('listitem')).toContainText('episode 5');
+  expect(saved().map((e) => e.details.episode)).toEqual([4, 5]);
+});
+
+test('once a lost entry shows in the month, the same again is a second one', async ({ page, add }) => {
+  void add;
+  const logNote = async () => {
+    await startLogging(page, 'Note');
+    await page.getByLabel('Title').fill('Twice');
+    await submit(page);
+  };
+  await signIn(page, { day: DAY });
+  await loseAnswers(page, 'POST');
+  await logNote();
+  await expect(page.getByRole('alert')).toContainText('Not saved');
+  page.once('dialog', (dialog) => dialog.accept());
+  await button(page, 'Cancel').click();
+  await page.unroute('**/rest/v1/entries*');
+  await button(page, 'Next month').click();
+  await button(page, 'Previous month').click();
+  await button(page, /March 10, 1 entry/).click();
+  await logNote();
+  await expect(page.getByRole('listitem')).toHaveCount(2);
+  expect(saved()).toHaveLength(2);
+});

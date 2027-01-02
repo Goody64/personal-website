@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type RefObject } from 'react';
 import { describe } from './activities';
 import { dateOf, daysIn, localDay } from './day';
 import type { Db, Draft, Entry, Problem } from './db';
+import { inOrder } from './entries';
 
 /** A message about the last change. */
 export type Notice = { text: string; failed?: boolean; action?: { label: string; run: () => void } };
@@ -50,15 +51,15 @@ function useEntries(db: Db, month: string, version: number) {
 }
 
 /** Failed tries by their content. They outlive the form, in case one was saved after all. */
-function useFailed(recent: Entry[]) {
+function useFailed(recent: Entry[], month: Entry[] | null | undefined) {
   const failed = useRef(new Map<string, NewEntry[]>());
   useEffect(() => {
     // A failed try that turns up was saved after all, so logging the same again means a second one.
-    const shown = new Set(idsOf(recent));
+    const shown = new Set(idsOf([...recent, ...(month ?? [])]));
     for (const [key, entries] of failed.current) {
       if (idsOf(entries).some((id) => shown.has(id))) failed.current.delete(key);
     }
-  }, [recent]);
+  }, [recent, month]);
   return failed;
 }
 
@@ -78,7 +79,7 @@ export function useLog(db: Db, month: string) {
   const { entries, recent, addRecent, forget } = useEntries(db, month, version);
   const [notice, setNotice] = useState<Notice | null>(null);
 
-  const failed = useFailed(recent);
+  const failed = useFailed(recent, entries);
   const reload = () => setVersion((v) => v + 1);
 
   async function setDeleted(ids: string[], deleted: boolean, text: string) {
@@ -96,7 +97,7 @@ export function useLog(db: Db, month: string) {
    * ids. A form passes `lost`, its own last failed try, which is taken back if it was corrected since.
    */
   async function add(drafts: Draft[], lost?: Lost): Promise<string | null> {
-    const key = JSON.stringify(drafts);
+    const key = inOrder(drafts);
     const before = lost?.current;
     if (before && before.key !== key) {
       const problem = await db.setDeleted(idsOf(before.entries), true);
