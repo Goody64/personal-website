@@ -203,8 +203,9 @@ test('Back leaves an open form as it is', async ({ page, add }) => {
 
 test('Back returns to the same place in a long list, and to the search', async ({ page, add }) => {
   void add;
+  // Two entries of every movie, as one with a single entry has no page of its own to open.
   change(`INSERT INTO entries (user_id, type, title, date) SELECT '${OWNER}', 'movie', 'Movie ' || n / 2, '${DAY}'
-    FROM generate_series(1, 400) n;`);
+    FROM generate_series(2, 401) n;`);
   await signIn(page, { day: DAY });
   await go(page, 'Library');
   await search(page).fill('movie');
